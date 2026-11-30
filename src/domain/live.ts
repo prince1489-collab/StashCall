@@ -244,26 +244,33 @@ export function connectionNeeds(fromTerminal?: string, toTerminal?: string): num
 /** Each person's connections on a trip, with live times: where, how long, which flight. */
 function connectionsOf(trip: Trip, people: Person[]) {
   const going = travellers(trip, people);
-  const plans = going.length > 0 ? going.map((p) => ({ id: p.id as string | undefined, plan: livePlan(trip, p.id) })) : [{ id: undefined, plan: withLive(trip) }];
+  // Keys come from the schedule: a delay past midnight mustn't change which day a flight is looked up under.
+  const plans = going.length > 0 ? going.map((p) => ({ id: p.id as string | undefined, raw: tripFor(trip, p.id) })) : [{ id: undefined, raw: trip }];
   const out: { person?: string; key: string; inFlight: string; city?: string; gap: number; next: Connection; arrivalTerminal?: string }[] = [];
-  for (const { id, plan } of plans) {
-    for (const leg of [plan.flight, plan.returnFlight]) {
+  for (const { id, raw } of plans) {
+    const plan = withLive(raw);
+    for (const [leg, rawLeg] of [
+      [plan.flight, raw.flight],
+      [plan.returnFlight, raw.returnFlight],
+    ] as const) {
       const conns = leg?.connections ?? [];
+      const rawConns = rawLeg?.connections ?? [];
       conns.forEach((c, i) => {
         const before = i === 0 ? leg!.arrives : conns[i - 1].arrives;
         const inFlight = i === 0 ? leg!.flightNumber : conns[i - 1].flightNumber;
         const landed = at(before, c.timeZone);
         const leaves = at(c.departure, c.timeZone);
         if (!landed || !leaves || !inFlight) return;
-        const inDate = i === 0 ? leg!.departure : conns[i - 1].departure;
+        const inDate = i === 0 ? rawLeg!.departure : rawConns[i - 1].departure;
+        const key = liveKey(inFlight, inDate);
         out.push({
           person: id,
-          key: liveKey(inFlight, inDate),
+          key,
           inFlight,
           city: cityOf(c.airport),
           gap: Math.round((leaves.getTime() - landed.getTime()) / MIN),
           next: c,
-          arrivalTerminal: trip.live?.[liveKey(inFlight, inDate)]?.arrivalTerminal,
+          arrivalTerminal: trip.live?.[key]?.arrivalTerminal,
         });
       });
     }
@@ -296,7 +303,9 @@ export function liveAlerts(before: Trip | undefined, after: Trip, people: Person
     if (l.status === 'diverted' && was?.status !== 'diverted') out.push(`${who} ${f.flight} has been diverted.`);
     const late = departureLate(l);
     const wasLate = departureLate(was);
-    if (l.status !== 'departed' && l.status !== 'landed' && Math.abs(late - wasLate) >= 15) {
+    // Told in steps of 15 minutes, so a delay creeping up 10 minutes at a time is still told.
+    const step = (m: number) => Math.floor(m / 15);
+    if (l.status !== 'departed' && l.status !== 'landed' && step(late) !== step(wasLate)) {
       const leaves = l.departs ? timeLabel(new Date(l.departs), zone) : undefined;
       out.push(
         late >= 15
@@ -324,7 +333,9 @@ export function liveAlerts(before: Trip | undefined, after: Trip, people: Person
   for (const c of connectionsOf(after, people)) {
     const need = connectionNeeds(c.arrivalTerminal, c.next.terminal);
     const prev = was.get(`${c.person}|${c.key}`);
-    if (c.gap < need && (!prev || prev.gap >= need) && now[c.key]?.status !== 'landed') {
+    // Safe last time by last time's own needs: a terminal change can make the same gap tight.
+    const wasSafe = !prev || prev.gap >= connectionNeeds(prev.arrivalTerminal, prev.next.terminal);
+    if (c.gap < need && wasSafe && now[c.key]?.status !== 'landed') {
       const name = subject(c.person, people, meId);
       out.push(
         `Tight connection: ${name === 'You' ? 'you have' : `${name} has`} ${mins(Math.max(0, c.gap))} in ${c.city ?? 'the connecting airport'} for ${c.next.flightNumber ?? 'the next flight'}${c.next.terminal ? ` from ${c.next.terminal}` : ''}.`,

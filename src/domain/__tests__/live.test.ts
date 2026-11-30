@@ -127,8 +127,37 @@ describe('what to tell', () => {
   it("tells Aman when Raj's flight runs late, once", () => {
     const after = trip(dadLate(40));
     expect(liveAlerts(trip(), after, people, 'me')).toEqual(["Raj's flight 6E2008 is running 40 min late, now leaving at 08:40."]);
-    const again = trip(dadLate(45, { checkedAt: '2026-12-06T01:20:00Z' }));
+    const again = trip(dadLate(42, { checkedAt: '2026-12-06T01:20:00Z' }));
     expect(liveAlerts(after, again, people, 'me')).toEqual([]);
+  });
+
+  it('tells a delay that creeps up 10 minutes at a time', () => {
+    const told = [0, 10, 20, 30, 40].map((m, i, all) =>
+      liveAlerts(trip(dadLate(all[i - 1] ?? 0, { checkedAt: `t${i}` })), trip(dadLate(m, { checkedAt: `t${i + 1}` })), people, 'me'),
+    );
+    expect(told.flat()).toEqual([
+      "Raj's flight 6E2008 is running 20 min late, now leaving at 08:20.",
+      "Raj's flight 6E2008 is running 30 min late, now leaving at 08:30.",
+    ]);
+  });
+
+  it('warns when a terminal change makes the same gap tight', () => {
+    // 6E2008 lands at T2 at 11:10: 50 min, fine if 6E7415 leaves from T2, not from T1.
+    const t = (terminal: string, checkedAt: string) =>
+      trip({ ...dadLate(95, { checkedAt }), '6E7415@2026-12-06': { status: 'scheduled', terminal, checkedAt } });
+    expect(liveAlerts(t('T2', 'a'), t('T2', 'b'), people, 'me').filter((x) => x.startsWith('Tight'))).toEqual([]);
+    expect(liveAlerts(t('T2', 'a'), t('T1', 'b'), people, 'me')).toContain('Tight connection: Raj has 50 min in Delhi for 6E7415 from T1.');
+  });
+
+  it('finds a landing before a connection when a delay pushes it past midnight', () => {
+    const late = leg({ departure: '2026-12-06T23:30', flightNumber: '6E9', airport: 'UDR', destination: 'PGH', arrives: '2026-12-07T00:50', lands: '2026-12-07T08:00',
+      connections: [{ departure: '2026-12-07T06:00', timeZone: IST, flightNumber: '6E10', airport: 'DEL', destination: 'PGH', terminal: 'T1', arrives: '2026-12-07T08:00' }] });
+    const base: Trip = { ...trip(), flight: late, personFlights: undefined, travellerIds: ['me'] };
+    const live = (status: FlightLive['status'], checkedAt: string): Trip['live'] => ({
+      '6E9@2026-12-06': { status, scheduledDeparts: ist('2026-12-06T23:30'), departs: ist('2026-12-07T00:30'), scheduledLands: ist('2026-12-07T00:50'), lands: ist('2026-12-07T01:50'), checkedAt },
+    });
+    const out = liveAlerts({ ...base, live: live('delayed', 'a') }, { ...base, live: live('landed', 'b') }, people, 'me');
+    expect(out).toEqual(['You landed in Delhi at 01:50: 4 h 10 min to make 6E10 from T1.']);
   });
 
   it('tells when a connection gets tight, naming the terminal', () => {
