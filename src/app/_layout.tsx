@@ -8,6 +8,7 @@ import { ShareIntentProvider } from 'expo-share-intent';
 import { StatusBar } from 'expo-status-bar';
 
 import { NotificationActions } from '../reminders/NotificationActions';
+import { LiveWatcher } from '../live/LiveWatcher';
 import { PdfPageRenderer } from '../tickets/PdfPages';
 import { RemindersProvider } from '../reminders/Reminders';
 import { configureNotifications } from '../reminders/schedule';
@@ -37,6 +38,7 @@ export default function RootLayout() {
             <NotificationActions />
             <ShareInbox />
             <PdfPageRenderer />
+            <LiveWatcher />
             <LandingFiller />
             <StatusBar style="dark" />
             <Stack

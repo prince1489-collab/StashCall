@@ -48,7 +48,13 @@ function step(
 /** "6E7415 to Pantnagar from T1". */
 export function connectionDetail(c: Connection): string {
   const to = c.destination ? (AIRPORTS[c.destination]?.city ?? c.destination) : undefined;
-  return [c.flightNumber, to && `to ${to}`, c.terminal && `from ${c.terminal}`].filter(Boolean).join(' ');
+  const base = [c.flightNumber, to && `to ${to}`, c.terminal && `from ${c.terminal}`].filter(Boolean).join(' ');
+  return [base, liveNote(c)].filter(Boolean).join(' · ');
+}
+
+/** "40 min late", "Cancelled": live status for a flight, when there is any. */
+function liveNote(f: { late?: number; liveStatus?: string }): string | undefined {
+  return [f.liveStatus, f.late ? `${duration(f.late)} late` : undefined].filter(Boolean).join(', ') || undefined;
 }
 
 function connectionSteps(f: FlightLeg): TimelineStep[] {
@@ -98,9 +104,15 @@ export function flightSteps(f: FlightLeg): TimelineStep[] {
       notify: true,
       itemMoment: 'home',
     }),
-    step('leave', 'Leave home', leave, tz, { notify: true }),
+    step('leave', 'Leave home', leave, tz, {
+      notify: true,
+      ...(f.traffic && { detail: `Traffic: about ${duration(f.traffic.minutes)} to the airport, checked ${timeLabel(new Date(f.traffic.at), tz)}` }),
+    }),
     step('airport', 'Arrive at the airport', airport, tz),
-    step('takeoff', 'Flight departs', takeoff, tz, { estimate: false, detail: f.flightNumber && [f.flightNumber, f.terminal && `from ${f.terminal}`].filter(Boolean).join(' ') }),
+    step('takeoff', 'Flight departs', takeoff, tz, {
+      estimate: false,
+      detail: [f.flightNumber && [f.flightNumber, f.terminal && `from ${f.terminal}`].filter(Boolean).join(' '), liveNote(f)].filter(Boolean).join(' · ') || undefined,
+    }),
     ...connectionSteps(f),
     ...checkInSteps(f),
     step('bookRide', 'Book a ride to the airport', pack, tz, { detail: `Leave at ${timeLabel(leave, tz)}` }),

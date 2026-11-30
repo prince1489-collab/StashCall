@@ -1,3 +1,4 @@
+import { mergeLive } from '../domain/live';
 import type { AppData } from '../storage/store';
 import { mergeStepsDone } from '../domain/stepsDone';
 import type { Item, Person, Trip } from '../domain/types';
@@ -230,6 +231,9 @@ export function mergeTrip(agreed: string | undefined, mine: SharedTrip, theirs: 
   const out = mergeFields(agreed, mine, theirs);
   const done = mergeStepsDone(mine.stepsDone, theirs.stepsDone);
   if (done) out.stepsDone = done;
+  // Both phones check flights: the newer check of each flight wins.
+  const live = mergeLive(mine.live, theirs.live);
+  if (live) out.live = live;
   return out;
 }
 

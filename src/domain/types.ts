@@ -95,6 +95,12 @@ export interface FlightLeg {
   arrives?: LocalDateTime;
   /** Airport to the hotel (on the way there) or home (on the way back). */
   onwardMinutes?: number;
+  /** Shown only, never saved: minutes this flight is running late, from live flight status. */
+  late?: number;
+  /** Shown only, never saved: the live status word, like "Cancelled" or "Landed". */
+  liveStatus?: string;
+  /** Shown only, never saved: live drive time to the airport and when it was checked. */
+  traffic?: { minutes: number; at: string };
 }
 
 /** A connecting flight: Delhi → Pantnagar after Udaipur → Delhi. */
@@ -109,6 +115,10 @@ export interface Connection {
   terminal?: string;
   /** When this flight lands, in its arrival airport's time. */
   arrives?: LocalDateTime;
+  /** Shown only, never saved: minutes late, from live flight status. */
+  late?: number;
+  /** Shown only, never saved: the live status word. */
+  liveStatus?: string;
 }
 
 export interface HotelCheckout {
@@ -169,8 +179,29 @@ export interface Trip {
   stay?: Place;
   /** Timeline steps ticked off, keyed by "personId|step" (see domain/stepsDone). */
   stepsDone?: Record<string, StepDone>;
+  /** Live status of the trip's flights, keyed by "6E2008@2026-12-06": shared, so every phone sees a delay. */
+  live?: Record<string, FlightLive>;
   createdAt: string;
 }
+
+/** One flight's live status, as the flight-status service last gave it. */
+export interface FlightLive {
+  status: LiveStatus;
+  /** Expected (or actual, once it has happened) departure, as an ISO instant. */
+  departs?: string;
+  /** Expected (or actual) landing, as an ISO instant. */
+  lands?: string;
+  /** The schedule the service had, as ISO instants, to tell how late it is. */
+  scheduledDeparts?: string;
+  scheduledLands?: string;
+  terminal?: string;
+  gate?: string;
+  arrivalTerminal?: string;
+  /** When it was checked, as an ISO instant. */
+  checkedAt: string;
+}
+
+export type LiveStatus = 'scheduled' | 'delayed' | 'boarding' | 'departed' | 'landed' | 'cancelled' | 'diverted' | 'unknown';
 
 /** A step ticked off: who tapped it and when. */
 export interface StepDone {
