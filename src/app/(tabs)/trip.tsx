@@ -313,7 +313,7 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
             {i > 0 && x.departure.slice(0, 10) !== flights[0].departure.slice(0, 10) ? ` · ${formatLocalDate(x.departure)}` : ''}
             {x.liveChecked ? (
               <Text style={[styles.liveLine, lead && styles.onNavyMuted]}>
-                {'\n'}Live: {x.liveChecked.known ? (x.liveStatus ?? (x.late ? `${x.late} min late` : 'on time')) : 'no news yet'} · checked {clock(x.liveChecked.at)}
+                {'\n'}Live: {x.liveChecked.known ? ([x.liveStatus, x.late ? `${x.late} min late` : undefined].filter(Boolean).join(', ') || 'on time') : 'no news yet'} · checked {clock(x.liveChecked.at)}
               </Text>
             ) : null}
           </Text>
