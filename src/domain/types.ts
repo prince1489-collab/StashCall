@@ -99,6 +99,8 @@ export interface FlightLeg {
   late?: number;
   /** Shown only, never saved: the live status word, like "Cancelled" or "Landed". */
   liveStatus?: string;
+  /** Shown only, never saved: when live status was last checked, and whether the service knew the flight. */
+  liveChecked?: { at: string; known: boolean };
   /** Shown only, never saved: live drive time to the airport and when it was checked. */
   traffic?: { minutes: number; at: string };
 }
@@ -119,6 +121,8 @@ export interface Connection {
   late?: number;
   /** Shown only, never saved: the live status word. */
   liveStatus?: string;
+  /** Shown only, never saved: when live status was last checked. */
+  liveChecked?: { at: string; known: boolean };
 }
 
 export interface HotelCheckout {
@@ -189,6 +193,11 @@ export interface FlightLive {
   status: LiveStatus;
   /** Expected (or actual, once it has happened) departure, as an ISO instant. */
   departs?: string;
+  /**
+   * A guess at leaving late, from a later predicted landing, while there's
+   * no new departure time yet. Told, but never moves the plan.
+   */
+  likelyDeparts?: string;
   /** Expected (or actual) landing, as an ISO instant. */
   lands?: string;
   /** The schedule the service had, as ISO instants, to tell how late it is. */

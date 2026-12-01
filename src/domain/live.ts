@@ -123,6 +123,12 @@ export function departureLate(l: FlightLive | undefined): number {
   return Math.max(0, minutesBetween(l?.departs, l?.scheduledDeparts) ?? 0);
 }
 
+/** How late a flight will probably leave, judged from its landing, while there's no new departure time: 0 otherwise. */
+export function likelyLate(l: FlightLive | undefined): number {
+  if (departureLate(l) >= NOTICEABLE) return 0;
+  return Math.max(0, minutesBetween(l?.likelyDeparts, l?.scheduledDeparts) ?? 0);
+}
+
 /** How far a landing has moved, in minutes: negative when early. */
 export function arrivalShift(l: FlightLive | undefined): number | undefined {
   return minutesBetween(l?.lands, l?.scheduledLands);
@@ -140,6 +146,14 @@ const STATUS_WORD: Partial<Record<FlightLive['status'], string>> = {
   departed: 'In the air',
   landed: 'Landed',
 };
+
+/** The word to show for a flight's live status, if any: "Delayed" only while there's no new time to show instead. */
+function statusWord(l: FlightLive, late: number): string | undefined {
+  const likely = l.status === 'scheduled' || l.status === 'delayed' ? likelyLate(l) : 0;
+  if (likely >= 10) return `Likely about ${mins(likely)} late, no new time yet`;
+  if (l.status === 'delayed') return late >= NOTICEABLE ? undefined : 'Delayed, no new time yet';
+  return STATUS_WORD[l.status];
+}
 
 /** Delays under five minutes aren't worth moving anyone's plan for. */
 const NOTICEABLE = 5;
@@ -166,7 +180,8 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
         else out.lands = shift(f.lands, destZone, arr);
       }
       if (l.terminal) out.terminal = l.terminal;
-      if (STATUS_WORD[l.status]) out.liveStatus = STATUS_WORD[l.status];
+      out.liveStatus = statusWord(l, late);
+      out.liveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
     }
   }
   if (conns.length > 0) {
@@ -188,7 +203,8 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
         if (last && f.lands) out.lands = shift(f.lands, destZone, arr);
       }
       if (l.terminal) next.terminal = l.terminal;
-      if (STATUS_WORD[l.status]) next.liveStatus = STATUS_WORD[l.status];
+      next.liveStatus = statusWord(l, late);
+      next.liveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
       return next;
     });
   }
@@ -313,6 +329,11 @@ export function liveAlerts(before: Trip | undefined, after: Trip, people: Person
           : `${who} ${f.flight} is back on time${leaves ? `, leaving at ${leaves}` : ''}.`,
       );
     }
+    const likely = likelyLate(l);
+    const wasLikely = likelyLate(was);
+    if ((l.status === 'scheduled' || l.status === 'delayed') && likely >= 15 && step(likely) !== step(wasLikely) && wasLate < 15) {
+      out.push(`${who} ${f.flight} will probably leave about ${mins(likely)} late. No new time from the airline yet, so keep to the plan.`);
+    } else if (l.status === 'delayed' && was?.status !== 'delayed' && late < NOTICEABLE && wasLate < 15) out.push(`${who} ${f.flight} is delayed. No new time yet.`);
     if (mine && l.terminal && was?.terminal && l.terminal !== was.terminal) out.push(`${f.flight} now leaves from ${l.terminal}, not ${was.terminal}.`);
     if (mine && l.gate && l.gate !== was?.gate && l.status !== 'departed' && l.status !== 'landed') {
       out.push(was?.gate ? `Gate change for ${f.flight}: now gate ${l.gate}, not ${was.gate}.` : `${f.flight} leaves from gate ${l.gate}.`);

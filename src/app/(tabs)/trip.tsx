@@ -310,12 +310,23 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
               .filter(Boolean)
               .join(' · ') || 'Flight'}
             {i > 0 && x.departure.slice(0, 10) !== flights[0].departure.slice(0, 10) ? ` · ${formatLocalDate(x.departure)}` : ''}
+            {x.liveChecked ? (
+              <Text style={[styles.liveLine, lead && styles.onNavyMuted]}>
+                {'\n'}Live: {x.liveChecked.known ? (x.liveStatus ?? (x.late ? `${x.late} min late` : 'on time')) : 'no news yet'} · checked {clock(x.liveChecked.at)}
+              </Text>
+            ) : null}
           </Text>
         </View>
       ))}
       {children}
     </View>
   );
+}
+
+/** "21:05", in this phone's own time. */
+function clock(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /** "UDR → DEL → PGH": every stop on the way, connections included. */
@@ -376,6 +387,7 @@ const styles = StyleSheet.create({
   leg: { flexDirection: 'row', gap: space.m, alignItems: 'baseline' },
   legTime: { width: 48, fontSize: 15, fontFamily: fonts.bold, color: colors.text, fontVariant: ['tabular-nums'] },
   legText: { flex: 1, fontSize: 14, color: colors.text },
+  liveLine: { fontSize: 12, color: colors.muted },
   onNavy: { color: '#fff' },
   onNavyMuted: { color: colors.onAccentMuted },
   pick: { backgroundColor: colors.card, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingHorizontal: space.m, paddingVertical: space.s, maxWidth: 180 },

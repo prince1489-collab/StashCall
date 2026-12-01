@@ -38,7 +38,7 @@ export async function fetchFlight(flight: string, date: string, from: string | u
   if (!r || r.found !== true) return r?.found === false ? { status: 'unknown', checkedAt: now.toISOString() } : undefined;
   const status = STATUSES.includes(r.status as LiveStatus) ? (r.status as LiveStatus) : 'unknown';
   const out: FlightLive = { status, checkedAt: now.toISOString() };
-  for (const k of ['departs', 'lands', 'scheduledDeparts', 'scheduledLands'] as const) {
+  for (const k of ['departs', 'likelyDeparts', 'lands', 'scheduledDeparts', 'scheduledLands'] as const) {
     const v = iso(r[k]);
     if (v) out[k] = v;
   }
