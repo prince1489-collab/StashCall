@@ -37,6 +37,16 @@ function best(end: Record<string, unknown> | undefined): string | undefined {
   return guesses[guesses.length - 1] ?? utc(end.scheduledTime);
 }
 
+/**
+ * The departure time to plan by: the actual time, else the airline's own
+ * revised time, else the schedule. A live prediction alone never moves
+ * anyone's plan; it only feeds likelyDeparts.
+ */
+function departure(end: Record<string, unknown> | undefined): string | undefined {
+  if (!end) return undefined;
+  return utc(end.runwayTime) ?? utc(end.revisedTime) ?? utc(end.scheduledTime);
+}
+
 const MIN = 60000;
 const gap = (a: string | undefined, b: string | undefined) => (a && b ? Math.round((Date.parse(a) - Date.parse(b)) / MIN) : 0);
 
@@ -99,12 +109,14 @@ export function pick(f: Record<string, any>) {
   const scheduledDeparts = utc(f.departure?.scheduledTime);
   const scheduledLands = utc(f.arrival?.scheduledTime);
   const lands = best(f.arrival);
-  const departs = best(f.departure);
+  const departs = departure(f.departure);
   const s = status(f.status);
-  // Often there is no new departure time yet, only a later predicted
-  // landing. Before take-off, that lateness is a guess at leaving late: sent
-  // apart from departs, so the app can say so without moving anyone's plan.
-  const late = gap(lands, scheduledLands);
+  // Often there is no new departure time yet, only a live prediction or a
+  // later predicted landing. Before take-off, that is a guess at leaving
+  // late: sent apart from departs, so the app can say so without moving
+  // anyone's plan.
+  const predicted = utc(f.departure?.predictedTime);
+  const late = Math.max(gap(predicted, scheduledDeparts), departs === scheduledDeparts ? gap(lands, scheduledLands) : 0);
   const likelyDeparts =
     departs === scheduledDeparts && late >= 10 && (s === 'scheduled' || s === 'delayed' || s === 'unknown') && scheduledDeparts
       ? new Date(Date.parse(scheduledDeparts) + late * MIN).toISOString()

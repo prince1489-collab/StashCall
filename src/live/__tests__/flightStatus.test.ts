@@ -36,6 +36,11 @@ describe('flight-status answer', () => {
     expect(pick(f)).toMatchObject({ departs: '2026-12-01T16:05:00.000Z', likelyDeparts: undefined });
   });
 
+  it('plans by the airline\'s revised departure, not a later prediction', () => {
+    const f = { ...lateEvening, departure: { ...lateEvening.departure, revisedTime: { utc: '2026-12-01 15:15Z' }, predictedTime: { utc: '2026-12-01 16:15Z' } } };
+    expect(pick(f)).toMatchObject({ departs: '2026-12-01T15:15:00.000Z', likelyDeparts: '2026-12-01T16:15:00.000Z' });
+  });
+
   it('makes no guess once the flight has left', () => {
     expect(pick({ ...lateEvening, status: 'EnRoute' }).likelyDeparts).toBeUndefined();
   });
