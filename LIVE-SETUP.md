@@ -56,8 +56,8 @@ In the Supabase dashboard, open the StashCall project.
 
 ## 4. The build
 
-This build adds two packages, so run `npm install` after `git pull`, then
-build as usual. Both phones need the new build.
+Run `npm install` after `git pull`, then build as usual. Both phones need
+the new build.
 
 ## What it does
 
@@ -75,6 +75,5 @@ build as usual. Both phones need the new build.
   reminder moves earlier and you're told the new time. It needs the home pin
   (Settings → Home) and the hotel pin on the trip, and a pin for the airport.
 
-Checks run every five minutes while StashCall is open. In the background,
-Android runs them about every fifteen minutes when it allows, which is less
-often on battery saver.
+Checks run every five minutes while StashCall is open, and each time you
+come back to it. Open it now and then on a travel day to keep it current.

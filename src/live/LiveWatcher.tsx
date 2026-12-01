@@ -3,13 +3,13 @@ import { AppState } from 'react-native';
 
 import type { Trip } from '../domain/types';
 import { useAppData } from '../state/AppData';
-import { flightNews, registerWatchTask, setForeground, tell } from './task';
+import { flightNews, tell } from './news';
 import { fetchDrive, fetchFlight } from './api';
 import { checkNow } from './watch';
 
 const API = { flight: fetchFlight, drive: fetchDrive };
 
-/** The open app checks every five minutes; the background task (./task) about every fifteen. */
+/** Checks every five minutes while StashCall is open, and on coming back to it. */
 const EVERY_MS = 5 * 60 * 1000;
 
 export function LiveWatcher() {
@@ -41,7 +41,6 @@ export function LiveWatcher() {
         busy = false;
       }
     };
-    setForeground(run);
     run();
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') run();
@@ -49,9 +48,7 @@ export function LiveWatcher() {
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') run();
     });
-    registerWatchTask();
     return () => {
-      setForeground(null);
       clearInterval(timer);
       sub.remove();
     };
