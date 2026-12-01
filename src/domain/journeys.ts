@@ -12,6 +12,7 @@ export interface JourneyFlight {
   terminal?: string;
   late?: number;
   liveStatus?: string;
+  liveChecked?: { at: string; known: boolean };
 }
 
 /** Every flight on a journey in order: the first, then each connection. */
@@ -25,6 +26,7 @@ export function journeyFlights(f: FlightLeg): JourneyFlight[] {
     terminal: f.terminal,
     ...(f.late && { late: f.late }),
     ...(f.liveStatus && { liveStatus: f.liveStatus }),
+    ...(f.liveChecked && { liveChecked: f.liveChecked }),
   };
   return [
     first,
@@ -36,6 +38,7 @@ export function journeyFlights(f: FlightLeg): JourneyFlight[] {
       terminal: c.terminal,
       ...(c.late && { late: c.late }),
       ...(c.liveStatus && { liveStatus: c.liveStatus }),
+      ...(c.liveChecked && { liveChecked: c.liveChecked }),
     })),
   ];
 }

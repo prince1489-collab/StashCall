@@ -99,6 +99,8 @@ export interface FlightLeg {
   late?: number;
   /** Shown only, never saved: the live status word, like "Cancelled" or "Landed". */
   liveStatus?: string;
+  /** Shown only, never saved: when live status was last checked, and whether the service knew the flight. */
+  liveChecked?: { at: string; known: boolean };
   /** Shown only, never saved: live drive time to the airport and when it was checked. */
   traffic?: { minutes: number; at: string };
 }
@@ -119,6 +121,8 @@ export interface Connection {
   late?: number;
   /** Shown only, never saved: the live status word. */
   liveStatus?: string;
+  /** Shown only, never saved: when live status was last checked. */
+  liveChecked?: { at: string; known: boolean };
 }
 
 export interface HotelCheckout {

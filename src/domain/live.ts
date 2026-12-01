@@ -141,6 +141,12 @@ const STATUS_WORD: Partial<Record<FlightLive['status'], string>> = {
   landed: 'Landed',
 };
 
+/** The word to show for a flight's live status, if any: "Delayed" only while there's no new time to show instead. */
+function statusWord(l: FlightLive, late: number): string | undefined {
+  if (l.status === 'delayed') return late >= NOTICEABLE ? undefined : 'Delayed, no new time yet';
+  return STATUS_WORD[l.status];
+}
+
 /** Delays under five minutes aren't worth moving anyone's plan for. */
 const NOTICEABLE = 5;
 /** A delayed flight can be brought forward again, so home steps keep this much spare. */
@@ -166,7 +172,8 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
         else out.lands = shift(f.lands, destZone, arr);
       }
       if (l.terminal) out.terminal = l.terminal;
-      if (STATUS_WORD[l.status]) out.liveStatus = STATUS_WORD[l.status];
+      out.liveStatus = statusWord(l, late);
+      out.liveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
     }
   }
   if (conns.length > 0) {
@@ -188,7 +195,8 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
         if (last && f.lands) out.lands = shift(f.lands, destZone, arr);
       }
       if (l.terminal) next.terminal = l.terminal;
-      if (STATUS_WORD[l.status]) next.liveStatus = STATUS_WORD[l.status];
+      next.liveStatus = statusWord(l, late);
+      next.liveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
       return next;
     });
   }
@@ -313,6 +321,7 @@ export function liveAlerts(before: Trip | undefined, after: Trip, people: Person
           : `${who} ${f.flight} is back on time${leaves ? `, leaving at ${leaves}` : ''}.`,
       );
     }
+    if (l.status === 'delayed' && was?.status !== 'delayed' && late < NOTICEABLE && wasLate < 15) out.push(`${who} ${f.flight} is delayed. No new time yet.`);
     if (mine && l.terminal && was?.terminal && l.terminal !== was.terminal) out.push(`${f.flight} now leaves from ${l.terminal}, not ${was.terminal}.`);
     if (mine && l.gate && l.gate !== was?.gate && l.status !== 'departed' && l.status !== 'landed') {
       out.push(was?.gate ? `Gate change for ${f.flight}: now gate ${l.gate}, not ${was.gate}.` : `${f.flight} leaves from gate ${l.gate}.`);

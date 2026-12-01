@@ -160,6 +160,13 @@ describe('what to tell', () => {
     expect(out).toEqual(['You landed in Delhi at 01:50: 4 h 10 min to make 6E10 from T1.']);
   });
 
+  it('shows and tells "Delayed" when there is no new time yet', () => {
+    const after = trip({ '6E2008@2026-12-06': { status: 'delayed', checkedAt: 'b' } });
+    expect(liveAlerts(trip(), after, people, 'me')).toEqual(["Raj's flight 6E2008 is delayed. No new time yet."]);
+    expect(livePlan(after, 'dad').flight).toMatchObject({ liveStatus: 'Delayed, no new time yet', liveChecked: { at: 'b', known: true } });
+    expect(livePlan(trip(dadLate(40)), 'dad').flight!.liveStatus).toBeUndefined();
+  });
+
   it('tells when a connection gets tight, naming the terminal', () => {
     const out = liveAlerts(trip(), trip(dadLate(120)), people, 'me');
     expect(out).toContain('Tight connection: Raj has 25 min in Delhi for 6E7415 from T1.');
