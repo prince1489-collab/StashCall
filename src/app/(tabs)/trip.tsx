@@ -328,7 +328,9 @@ function SharedWith({ trip }: { trip: Trip }) {
       ? `Shared with ${going.join(' and ')}`
       : phones.length > 0
         ? // Family phones still get it, folded under trips they're not on.
-          'Only you are going'
+          travellers(trip, data.owners).some((p) => p.id !== data.meId)
+          ? 'No other phones going'
+          : 'Only you are going'
         : 'Shared, waiting for family to join';
   const state = sync.status === 'synced' ? 'up to date' : sync.status === 'syncing' ? 'syncing' : sync.status === 'offline' ? 'offline for now' : '';
   return (
