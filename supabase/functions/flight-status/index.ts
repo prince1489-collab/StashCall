@@ -23,11 +23,22 @@ function utc(t: unknown): string | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
-/** The best time known for one end of the flight: actual, then revised, then predicted. */
+/**
+ * The best time known for one end of the flight: the actual time once
+ * there is one, otherwise the later of the airline's revised time and the
+ * live predicted time (they can disagree, and late is the safe side for a
+ * connection or a pickup), otherwise the schedule.
+ */
 function best(end: Record<string, unknown> | undefined): string | undefined {
   if (!end) return undefined;
-  return utc(end.runwayTime) ?? utc(end.revisedTime) ?? utc(end.predictedTime) ?? utc(end.scheduledTime);
+  const actual = utc(end.runwayTime);
+  if (actual) return actual;
+  const guesses = [utc(end.revisedTime), utc(end.predictedTime)].filter((t): t is string => !!t).sort();
+  return guesses[guesses.length - 1] ?? utc(end.scheduledTime);
 }
+
+const MIN = 60000;
+const gap = (a: string | undefined, b: string | undefined) => (a && b ? Math.round((Date.parse(a) - Date.parse(b)) / MIN) : 0);
 
 const terminal = (t: unknown) => (typeof t === 'string' && t.trim() ? (/^\d+[A-Z]?$/i.test(t.trim()) ? `T${t.trim()}` : t.trim()) : undefined);
 
@@ -57,9 +68,9 @@ function status(s: unknown): string {
   }
 }
 
-Deno.serve(async (req) => {
+async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  const key = Deno.env.get('AERODATABOX_KEY');
+  const key = (globalThis as any).Deno.env.get('AERODATABOX_KEY');
   if (!key) return json({ error: 'not set up' }, 503);
   let body: { flight?: string; date?: string; from?: string };
   try {
@@ -80,15 +91,37 @@ Deno.serve(async (req) => {
   // A flight number can fly several legs a day: take the one from our airport.
   const from = String(body.from ?? '').toUpperCase();
   const f = list.find((x) => x?.departure?.airport?.iata === from) ?? list[0];
-  return json({
+  return json(pick(f));
+}
+
+/** The answer for one flight from AeroDataBox's entry for it. */
+export function pick(f: Record<string, any>) {
+  const scheduledDeparts = utc(f.departure?.scheduledTime);
+  const scheduledLands = utc(f.arrival?.scheduledTime);
+  const lands = best(f.arrival);
+  const departs = best(f.departure);
+  const s = status(f.status);
+  // Often there is no new departure time yet, only a later predicted
+  // landing. Before take-off, that lateness is a guess at leaving late: sent
+  // apart from departs, so the app can say so without moving anyone's plan.
+  const late = gap(lands, scheduledLands);
+  const likelyDeparts =
+    departs === scheduledDeparts && late >= 10 && (s === 'scheduled' || s === 'delayed' || s === 'unknown') && scheduledDeparts
+      ? new Date(Date.parse(scheduledDeparts) + late * MIN).toISOString()
+      : undefined;
+  return {
     found: true,
-    status: status(f.status),
-    departs: best(f.departure),
-    lands: best(f.arrival),
-    scheduledDeparts: utc(f.departure?.scheduledTime),
-    scheduledLands: utc(f.arrival?.scheduledTime),
+    status: s,
+    departs,
+    likelyDeparts,
+    lands,
+    scheduledDeparts,
+    scheduledLands,
     terminal: terminal(f.departure?.terminal),
     gate: typeof f.departure?.gate === 'string' ? f.departure.gate : undefined,
     arrivalTerminal: terminal(f.arrival?.terminal),
-  });
-});
+  };
+}
+
+// Only when running on Supabase, so tests can load pick().
+(globalThis as any).Deno?.serve(handle);

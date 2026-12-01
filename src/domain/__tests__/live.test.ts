@@ -167,6 +167,17 @@ describe('what to tell', () => {
     expect(livePlan(trip(dadLate(40)), 'dad').flight!.liveStatus).toBeUndefined();
   });
 
+  it('shows and tells a likely delay without moving the plan', () => {
+    const l: FlightLive = { status: 'scheduled', scheduledDeparts: ist('2026-12-06T08:00'), departs: ist('2026-12-06T08:00'), likelyDeparts: ist('2026-12-06T08:20'), checkedAt: 'b' };
+    const after = trip({ '6E2008@2026-12-06': l });
+    expect(liveAlerts(trip(), after, people, 'me')).toEqual(["Raj's flight 6E2008 will probably leave about 20 min late. No new time from the airline yet, so keep to the plan."]);
+    const f = livePlan(after, 'dad').flight!;
+    expect(f).toMatchObject({ departure: '2026-12-06T08:00', liveStatus: 'Likely about 20 min late, no new time yet' });
+    expect(f.late).toBeUndefined();
+    // Not told again until it moves a 15-minute step.
+    expect(liveAlerts(after, trip({ '6E2008@2026-12-06': { ...l, likelyDeparts: ist('2026-12-06T08:25'), checkedAt: 'c' } }), people, 'me')).toEqual([]);
+  });
+
   it('tells when a connection gets tight, naming the terminal', () => {
     const out = liveAlerts(trip(), trip(dadLate(120)), people, 'me');
     expect(out).toContain('Tight connection: Raj has 25 min in Delhi for 6E7415 from T1.');

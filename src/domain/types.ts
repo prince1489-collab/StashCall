@@ -193,6 +193,11 @@ export interface FlightLive {
   status: LiveStatus;
   /** Expected (or actual, once it has happened) departure, as an ISO instant. */
   departs?: string;
+  /**
+   * A guess at leaving late, from a later predicted landing, while there's
+   * no new departure time yet. Told, but never moves the plan.
+   */
+  likelyDeparts?: string;
   /** Expected (or actual) landing, as an ISO instant. */
   lands?: string;
   /** The schedule the service had, as ISO instants, to tell how late it is. */
