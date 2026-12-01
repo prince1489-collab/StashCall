@@ -135,7 +135,12 @@ function landingSteps(f: FlightLeg, place: string): TimelineStep[] {
   const onward = f.onwardMinutes ?? DEFAULTS.travelMinutes;
   const city = f.destination ? (AIRPORTS[f.destination]?.city ?? f.destination) : undefined;
   return [
-    step('land', city ? `Land in ${city}` : 'Land', lands, tz, { estimate: false, detail: `Ride to ${place}: about ${duration(onward)}` }),
+    step('land', city ? `Land in ${city}` : 'Land', lands, tz, {
+      estimate: false,
+      detail: f.onwardTraffic
+        ? `Ride to ${place}: about ${duration(onward)} with traffic, checked ${timeLabel(new Date(f.onwardTraffic.at), tz)}`
+        : `Ride to ${place}: about ${duration(onward)}`,
+    }),
     // Half an hour to leave the plane and collect bags.
     step('arrive', place === 'home' ? 'Home' : 'At the hotel', addMinutes(lands, EXIT_MINUTES + onward), tz),
   ];

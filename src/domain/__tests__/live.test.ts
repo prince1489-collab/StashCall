@@ -250,6 +250,36 @@ describe('traffic before leaving', () => {
   });
 });
 
+describe('traffic after landing', () => {
+  const home = { lat: 19.07, lng: 72.88 };
+  // Coming home: Pantnagar to Mumbai, landing 23:05.
+  const back = leg({ departure: '2026-12-08T20:45', flightNumber: '6E200', airport: 'PGH', destination: 'BOM', lands: '2026-12-08T23:05' });
+  const plan: Trip = { ...trip(), returnFlight: back };
+  const d = drives(plan, { home }).find((x) => x.landed)!;
+
+  it('drives from the arrival airport home, checked from 90 minutes before the car', () => {
+    expect(d).toMatchObject({ key: 't1:homeLanded', label: 'home', to: home });
+    expect(d.leave.toISOString()).toBe(ist('2026-12-08T23:35'));
+    expect(trafficDue(d, undefined, new Date(ist('2026-12-08T21:30')))).toBe(false);
+    expect(trafficDue(d, undefined, new Date(ist('2026-12-08T22:30')))).toBe(true);
+    const last = { minutes: 50, at: ist('2026-12-08T22:30'), departure: d.departure };
+    expect(trafficDue(d, last, new Date(ist('2026-12-08T22:40')))).toBe(false);
+    expect(trafficDue(d, last, new Date(ist('2026-12-08T22:45')))).toBe(true);
+  });
+
+  it('takes the traffic time, quicker or slower, and shows when you get home', () => {
+    const now = new Date(ist('2026-12-08T22:30'));
+    const slow = withTraffic(plan, { 't1:homeLanded': { minutes: 70, at: now.toISOString(), departure: d.departure } }, now);
+    expect(slow.returnFlight).toMatchObject({ onwardMinutes: 70, onwardTraffic: { minutes: 70 } });
+    const quick = withTraffic(plan, { 't1:homeLanded': { minutes: 25, at: now.toISOString(), departure: d.departure } }, now);
+    expect(quick.returnFlight!.onwardMinutes).toBe(25);
+    expect(trafficAlert(d, undefined, 70, IST)).toBe('Traffic to home: about 1 h 10 min from the airport. Home by about 00:45.');
+    const told = { minutes: 70, at: '', departure: d.departure };
+    expect(trafficAlert(d, told, 75, IST)).toBeUndefined();
+    expect(trafficAlert(d, told, 55, IST)).toBeDefined();
+  });
+});
+
 describe('one round of the watcher', () => {
   it('checks due flights and traffic, and patches them in', async () => {
     const data: AppData = { ...EMPTY_DATA, owners: people, meId: 'me', trips: [trip()], home: { lat: 19.07, lng: 72.88 } };
