@@ -205,10 +205,10 @@ export async function sendTestReminder(body: string): Promise<boolean> {
 }
 
 /** Tells this phone about a family update now: "Bajrang has landed". */
-export async function notifyFamily(text: string): Promise<void> {
+export async function notifyFamily(text: string, body = 'Open StashCall to see where everyone is.'): Promise<void> {
   if ((await getPermission()) !== 'granted') return;
   await Notifications.scheduleNotificationAsync({
-    content: { title: text, body: 'Open StashCall to see where everyone is.' },
+    content: { title: text, body },
     trigger: Platform.OS === 'android' ? { channelId: FAMILY_CHANNEL } : null,
   }).catch(() => {});
 }

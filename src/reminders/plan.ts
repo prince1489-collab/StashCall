@@ -2,7 +2,12 @@ import { buildTimeline } from '../domain/timeline';
 import { reminderItems } from '../domain/tripItems';
 import { checkIns } from '../domain/checkin';
 import { stepDone, stepFlight } from '../domain/stepsDone';
+import { livePlan } from '../domain/live';
+import { isGoing } from '../domain/people';
 import { prepTasks, shortDate } from '../domain/prep';
+import { withTraffic } from '../domain/traffic';
+import { upcomingTrips } from '../domain/trips';
+import type { AppData } from '../storage/store';
 import type { PrepPrefs, PrepTask } from '../domain/prep';
 import type { Item, Person, PrepKind, StepKind, TimelineStep, Trip } from '../domain/types';
 
@@ -196,4 +201,18 @@ export function planReminders(trip: Trip, items: Item[], now: Date, people: Pers
     })
     .filter((r): r is PlannedReminder => r !== null);
   return timeline;
+}
+
+/**
+ * Every reminder this phone should have now: each trip still to come that
+ * its person is going on, as they fly it, with live flight times and traffic.
+ */
+export function planAllReminders(data: AppData, now: Date): PlannedReminder[] {
+  // Each trip as this person flies it first, so a later flight of their own still counts as to come.
+  const trips = data.trips.filter((t) => isGoing(t, data.meId)).map((t) => withTraffic(livePlan(t, data.meId), data.traffic, now));
+  return upcomingTrips(trips, now).flatMap((t) => [
+    ...planPrepReminders(t, data, now),
+    ...planCheckInReminders(t, now, data.meId),
+    ...planReminders(t, data.items, now, data.owners, data.meId),
+  ]);
 }

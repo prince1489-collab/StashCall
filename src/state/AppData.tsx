@@ -4,7 +4,9 @@ import { AppState } from 'react-native';
 
 import type { Trip } from '../domain/types';
 import { removeTrip } from '../domain/household';
+import { livePlan } from '../domain/live';
 import { isGoing, tripFor } from '../domain/people';
+import { withTraffic } from '../domain/traffic';
 import { nextTrip } from '../domain/trips';
 import { deleteAllPhotos, deletePhoto } from '../storage/photos';
 import { EMPTY_DATA, clearData, loadData, saveData } from '../storage/store';
@@ -111,9 +113,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       data,
       ready,
       currentTrip: current,
-      myTrip: current && tripFor(current, data.meId),
+      myTrip: current && withTraffic(livePlan(current, data.meId), data.traffic, new Date(clock)),
       comingTrip: coming,
-      myComingTrip: coming && tripFor(coming, data.meId),
+      myComingTrip: coming && withTraffic(livePlan(coming, data.meId), data.traffic, new Date(clock)),
       viewingId: current && current.id === viewId ? viewId : undefined,
       viewTrip: setViewId,
       saveTrip,

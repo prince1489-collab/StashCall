@@ -2,7 +2,9 @@ import { Link, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
+import { livePlan } from '../../domain/live';
 import { isGoing, travellers, tripFor } from '../../domain/people';
+import { withTraffic } from '../../domain/traffic';
 import { tripChecklistText } from '../../domain/shareText';
 import { checkInPath } from '../../domain/checkin';
 import { doneLabel, stepDone, stepFlight, toggleStep } from '../../domain/stepsDone';
@@ -71,7 +73,7 @@ function TripList() {
   const [showPast, setShowPast] = useState(false);
   const [showOthers, setShowOthers] = useState(false);
   // Judged as this phone's person travels, as reminders are.
-  const mine = (t: Trip) => tripFor(t, data.meId);
+  const mine = (t: Trip) => withTraffic(livePlan(t, data.meId), data.traffic, now);
   // Trips this person isn't going on fold away below.
   const own = data.trips.filter((t) => isGoing(t, data.meId));
   const notMine = data.trips.filter((t) => !isGoing(t, data.meId));
@@ -154,8 +156,10 @@ function TripDetail({ trip }: { trip: Trip }) {
   const going = travellers(trip, data.owners);
   const [pid, setPid] = useState(() => (going.some((p) => p.id === data.meId) ? data.meId : going[0]?.id));
   const person = going.find((p) => p.id === pid);
-  const plan = tripFor(trip, person?.id ?? data.meId);
-  const mine = tripFor(trip, data.meId);
+  // Live flight times for everyone; live traffic only on this phone's own plan.
+  const planOf = (id?: string) => (id === data.meId ? withTraffic(livePlan(trip, id), data.traffic, now) : livePlan(trip, id));
+  const plan = planOf(person?.id ?? data.meId);
+  const mine = planOf(data.meId);
   const own = person && trip.personFlights?.[person.id] !== undefined;
   const steps = buildTimeline(plan);
   // Whose plan this is: ticks on it are theirs, whoever taps them.
@@ -296,7 +300,13 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
         <View key={`${x.departure}-${i}`} style={styles.leg}>
           <Text style={[styles.legTime, lead && styles.onNavy]}>{x.departure.slice(11)}</Text>
           <Text style={[styles.legText, lead && styles.onNavy]}>
-            {[x.from && x.to ? `${x.from} → ${x.to}` : (x.from ?? x.to), x.flightNumber, x.terminal && `from ${x.terminal}`]
+            {[
+              x.from && x.to ? `${x.from} → ${x.to}` : (x.from ?? x.to),
+              x.flightNumber,
+              x.terminal && `from ${x.terminal}`,
+              x.liveStatus,
+              x.late ? `${x.late} min late` : undefined,
+            ]
               .filter(Boolean)
               .join(' · ') || 'Flight'}
             {i > 0 && x.departure.slice(0, 10) !== flights[0].departure.slice(0, 10) ? ` · ${formatLocalDate(x.departure)}` : ''}

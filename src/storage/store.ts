@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { CheckInDetails } from '../domain/bookingRef';
 import type { Place } from '../domain/places';
+import type { TrafficCheck } from '../domain/traffic';
 import type { InsuranceCover, Item, LocalDate, Owner, Ticket, Trip } from '../domain/types';
 
 /**
@@ -29,6 +30,8 @@ export interface AppData {
   home?: Place;
   /** Booking references and surname for filling in online check-in. On this phone only, never shared. */
   checkIn?: CheckInDetails;
+  /** Live drive times to the airport, by "tripId:out" or "tripId:home". On this phone only. */
+  traffic?: Record<string, TrafficCheck>;
 }
 
 const KEY = 'stashcall:data';
