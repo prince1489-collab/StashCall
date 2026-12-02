@@ -304,15 +304,16 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
               x.from && x.to ? `${x.from} → ${x.to}` : (x.from ?? x.to),
               x.flightNumber,
               x.terminal && `from ${x.terminal}`,
-              x.liveStatus,
-              x.late ? `${x.late} min late` : undefined,
+              // Said once, on the Live line, when there is one.
+              !x.liveChecked && x.liveStatus,
+              !x.liveChecked && x.late ? `${x.late} min late` : undefined,
             ]
               .filter(Boolean)
               .join(' · ') || 'Flight'}
             {i > 0 && x.departure.slice(0, 10) !== flights[0].departure.slice(0, 10) ? ` · ${formatLocalDate(x.departure)}` : ''}
             {x.liveChecked ? (
               <Text style={[styles.liveLine, lead && styles.onNavyMuted]}>
-                {'\n'}Live: {x.liveChecked.known ? (x.liveStatus ?? (x.late ? `${x.late} min late` : 'on time')) : 'no news yet'} · checked {clock(x.liveChecked.at)}
+                {'\n'}Live: {x.liveChecked.known ? ([x.liveStatus, x.late ? `${x.late} min late` : undefined].filter(Boolean).join(', ') || 'on time') : 'no news yet'} · checked {clock(x.liveChecked.at)}
               </Text>
             ) : null}
           </Text>

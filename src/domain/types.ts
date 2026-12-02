@@ -103,6 +103,8 @@ export interface FlightLeg {
   liveChecked?: { at: string; known: boolean };
   /** Shown only, never saved: live drive time to the airport and when it was checked. */
   traffic?: { minutes: number; at: string };
+  /** The ride on after landing, checked with live traffic: for showing only. */
+  onwardTraffic?: { minutes: number; at: string };
 }
 
 /** A connecting flight: Delhi → Pantnagar after Udaipur → Delhi. */

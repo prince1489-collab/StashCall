@@ -1,12 +1,14 @@
 import { airportPoint } from './airportPins';
 import { AIRPORTS } from './airports';
+import { EXIT_MINUTES } from './timeline';
 import type { Place } from './places';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
 import type { FlightLeg, Trip } from './types';
 
 /**
- * Live traffic before leaving for the airport: from home on the way out,
- * from the hotel on the way back. Checked on this phone, for this phone's
+ * Live traffic before leaving for the airport (from home on the way out,
+ * from the hotel on the way back), and for the ride on after landing (to
+ * the hotel, or home). Checked on this phone, for this phone's
  * person, and kept here only (AppData.traffic), since home is private.
  */
 
@@ -20,7 +22,7 @@ export interface TrafficCheck {
   departure: string;
 }
 
-export type TrafficKey = `${string}:out` | `${string}:home`;
+export type TrafficKey = `${string}:out` | `${string}:home` | `${string}:outLanded` | `${string}:homeLanded`;
 
 /** One drive to check: where from, where to, and when the plan says to leave. */
 export interface DriveDue {
@@ -28,6 +30,8 @@ export interface DriveDue {
   from: { lat: number; lng: number };
   to: { lat: number; lng: number };
   leave: Date;
+  /** From the airport after landing, rather than to it. */
+  landed?: boolean;
   /** The leg's own drive time, before traffic. */
   planned: number;
   departure: string;
@@ -61,8 +65,27 @@ export function drives(plan: Trip, places: { home?: Place; stay?: Place }): Driv
       zone: f.timeZone,
     });
   };
+  // After landing: from the arrival airport to the hotel, or home.
+  const on = (f: FlightLeg | undefined, to: Place | undefined, which: 'outLanded' | 'homeLanded') => {
+    const from = f?.lands ? airportPoint(f.destination) : undefined;
+    if (!f?.lands || !to || !from) return;
+    const zone = (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone;
+    out.push({
+      key: `${plan.id}:${which}`,
+      from,
+      to: { lat: to.lat, lng: to.lng },
+      leave: addMinutes(zonedToInstant(f.lands, zone), EXIT_MINUTES),
+      landed: true,
+      planned: f.onwardMinutes ?? f.travelMinutes,
+      departure: f.departure,
+      label: which === 'homeLanded' ? 'home' : 'the hotel',
+      zone,
+    });
+  };
   add(plan.flight, places.home, 'out');
   add(plan.returnFlight, places.stay, 'home');
+  on(plan.flight, places.stay, 'outLanded');
+  on(plan.returnFlight, places.home, 'homeLanded');
   return out;
 }
 
@@ -72,6 +95,12 @@ export function drives(plan: Trip, places: { home?: Place; stay?: Place }): Driv
  */
 export function trafficDue(d: DriveDue, last: TrafficCheck | undefined, now: Date): boolean {
   const toGo = d.leave.getTime() - now.getTime();
+  // After landing: from an hour and a half before getting in the car, every 15 minutes.
+  if (d.landed) {
+    if (toGo > 90 * MIN || toGo < -30 * MIN) return false;
+    if (!last || last.departure !== d.departure) return true;
+    return now.getTime() - new Date(last.at).getTime() >= 15 * MIN;
+  }
   if (toGo > 3 * 60 * MIN || toGo < -15 * MIN) return false;
   if (!last || last.departure !== d.departure) return true;
   const every = toGo > 90 * MIN ? 30 * MIN : 10 * MIN;
@@ -84,7 +113,8 @@ const STALE = 3 * 60 * MIN;
 /**
  * This person's plan with traffic: a slower drive than planned moves
  * leaving earlier. A quicker one changes nothing; the plan's own time
- * stays as a margin.
+ * stays as a margin. After landing, the ride on takes what traffic says,
+ * quicker or slower, so the time getting there is the best guess.
  */
 export function withTraffic(plan: Trip, traffic: Record<string, TrafficCheck> | undefined, now: Date): Trip {
   if (!traffic) return plan;
@@ -93,7 +123,16 @@ export function withTraffic(plan: Trip, traffic: Record<string, TrafficCheck> | 
     if (!f || !t || t.departure !== f.departure || now.getTime() - new Date(t.at).getTime() > STALE) return f;
     return { ...f, travelMinutes: Math.max(f.travelMinutes, t.minutes), traffic: { minutes: t.minutes, at: t.at } };
   };
-  return { ...plan, ...(plan.flight && { flight: apply(plan.flight, 'out') }), ...(plan.returnFlight && { returnFlight: apply(plan.returnFlight, 'home') }) };
+  const landed = (f: FlightLeg | undefined, which: 'outLanded' | 'homeLanded'): FlightLeg | undefined => {
+    const t = f && traffic[`${plan.id}:${which}`];
+    if (!f || !t || t.departure !== f.departure || now.getTime() - new Date(t.at).getTime() > STALE) return f;
+    return { ...f, onwardMinutes: t.minutes, onwardTraffic: { minutes: t.minutes, at: t.at } };
+  };
+  return {
+    ...plan,
+    ...(plan.flight && { flight: landed(apply(plan.flight, 'out'), 'outLanded') }),
+    ...(plan.returnFlight && { returnFlight: landed(apply(plan.returnFlight, 'home'), 'homeLanded') }),
+  };
 }
 
 const mins = (m: number) => (m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} min`);
@@ -104,6 +143,7 @@ const mins = (m: number) => (m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} h` 
  * if it gets ten minutes worse.
  */
 export function trafficAlert(d: DriveDue, before: TrafficCheck | undefined, minutes: number, zone: string): string | undefined {
+  if (d.landed) return landedAlert(d, before, minutes, zone);
   const extra = minutes - d.planned;
   if (extra < 10) return undefined;
   const had = before && before.departure === d.departure ? before.minutes : undefined;
@@ -111,6 +151,18 @@ export function trafficAlert(d: DriveDue, before: TrafficCheck | undefined, minu
   if (had !== undefined && had - d.planned >= 10 && minutes - had < 10) return undefined;
   const leave = timeLabel(addMinutes(d.leave, -extra), zone);
   return `Heavy traffic to ${d.label || 'the airport'}: about ${mins(minutes)}. Leave by ${leave}, ${mins(extra)} earlier than planned.`;
+}
+
+/**
+ * After landing: the drive on and when you'll get there, told at the first
+ * check and again when it moves by ten minutes or more.
+ */
+function landedAlert(d: DriveDue, before: TrafficCheck | undefined, minutes: number, zone: string): string | undefined {
+  const had = before && before.departure === d.departure ? before.minutes : undefined;
+  if (had !== undefined && Math.abs(minutes - had) < 10) return undefined;
+  const there = timeLabel(addMinutes(d.leave, minutes), zone);
+  const where = d.label === 'home' ? 'Home' : 'At the hotel';
+  return `Traffic to ${d.label}: about ${mins(minutes)} from the airport. ${where} by about ${there}.`;
 }
 
 /** Rounds a live drive time up to the next 5 minutes. */

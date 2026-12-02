@@ -23,6 +23,7 @@ export function RideLinks({
   dropoff,
   pin,
   pickup,
+  note,
   dark = false,
 }: {
   label: string;
@@ -32,6 +33,8 @@ export function RideLinks({
   pin?: { lat: number; lng: number };
   /** Where to be picked up, when it isn't simply where the phone is. */
   pickup?: Place;
+  /** More to say after the time, like when you'll get there with traffic. */
+  note?: string;
   dark?: boolean;
 }) {
   const { data } = useAppData();
@@ -42,7 +45,7 @@ export function RideLinks({
     <View style={[styles.row, dark && styles.rowDark]}>
       <View style={styles.what}>
         <Text style={[styles.label, dark && styles.onNavy]}>{label}</Text>
-        {ride.time ? <Text style={[styles.time, dark && styles.onNavyMuted]}>{fromAirport ? `Pickup ${ride.time}` : `Leave ${ride.time}`}</Text> : null}
+        {ride.time ? <Text style={[styles.time, dark && styles.onNavyMuted]}>{fromAirport ? `Pickup ${ride.time}` : `Leave ${ride.time}`}{note ? ` · ${note}` : ''}</Text> : null}
       </View>
       <Pressable style={[styles.button, dark && styles.buttonDark]} onPress={() => open(whatsappUrl(text))} accessibilityRole="link" accessibilityLabel={`${label}: message a driver on WhatsApp`}>
         <Text style={[styles.buttonText, dark && styles.onNavy]}>WhatsApp</Text>
@@ -104,10 +107,12 @@ export function JourneyRides({
   const day = (d: Date, tz: string) => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz });
   const to = rideTo(f, leave && { day: day(leave.at, leave.timeZone), time: leave.localTime }, home ? 'hotel' : 'home', start);
   let from: Ride | undefined;
+  let there: string | undefined;
   if (f.lands) {
     const tz = (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone;
     const pickup = addMinutes(zonedToInstant(f.lands, tz), EXIT_MINUTES);
     from = rideFrom(f, { day: day(pickup, tz), time: timeLabel(pickup, tz) }, home ? 'home' : 'hotel', end);
+    if (f.onwardTraffic) there = `${home ? 'home' : 'there'} about ${timeLabel(addMinutes(pickup, f.onwardTraffic.minutes), tz)} with traffic`;
   }
   return (
     <View>
@@ -117,6 +122,7 @@ export function JourneyRides({
           label={home ? 'Ride home' : 'Ride to the hotel'}
           ride={from}
           fromAirport
+          note={there}
           dropoff={end ? from.to : undefined}
           pin={end}
           dark={dark}
