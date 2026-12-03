@@ -48,8 +48,10 @@ export async function checkNow(data: AppData, now: Date, api: Fetchers): Promise
   const traffic: Record<string, TrafficCheck> = {};
   const alerts: string[] = [];
   for (const trip of trips) {
-    // Planned without traffic, so "earlier than planned" means the plan.
-    const plan = livePlan(trip, data.meId);
+    // Planned without traffic, so "earlier than planned" means the plan; with
+    // this round's flight news already in, so traffic is saved against the new times.
+    const fresh = found.get(trip.id);
+    const plan = livePlan(fresh ? { ...trip, live: { ...trip.live, ...fresh } } : trip, data.meId);
     for (const d of drives(plan, { home: data.home, stay: trip.stay })) {
       const last = data.traffic?.[d.key];
       if (!trafficDue(d, last, now)) continue;

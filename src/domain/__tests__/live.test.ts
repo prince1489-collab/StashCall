@@ -333,6 +333,21 @@ describe('one round of the watcher', () => {
     expect(news[0].text).toMatch(/^Leave for the airport at \d\d:\d\d, \d+ min earlier than before\. Traffic: about 1 h 15 min to Mumbai T2\.$/);
   });
 
+  it('saves traffic against a delay found in the same round, so both reach the leave alert', async () => {
+    const data: AppData = { ...EMPTY_DATA, owners: people, meId: 'me', trips: [trip()], home: { lat: 19.07, lng: 72.88 } };
+    const now = new Date(ist('2026-12-06T03:00'));
+    const r = await checkNow(data, now, {
+      flight: async (f) =>
+        f === '6E100'
+          ? { status: 'delayed', scheduledDeparts: ist('2026-12-06T07:00'), departs: ist('2026-12-06T07:40'), checkedAt: now.toISOString() }
+          : { status: 'scheduled', checkedAt: now.toISOString() },
+      drive: async () => 100 * 60,
+    });
+    const after = r.patch(data);
+    const news = leaveNews(data, { trips: after.trips, traffic: after.traffic }, 'me', now);
+    expect(news[0].text).toMatch(/Traffic: about 1 h 40 min to Mumbai T2\. Your flight 6E100 is running 40 min late/);
+  });
+
   it('does nothing when the server functions are not set up', async () => {
     const data: AppData = { ...EMPTY_DATA, owners: people, meId: 'me', trips: [trip()] };
     const r = await checkNow(data, new Date(ist('2026-12-06T04:30')), { flight: async () => undefined, drive: async () => undefined });
