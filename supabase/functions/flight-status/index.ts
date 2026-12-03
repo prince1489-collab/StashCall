@@ -47,6 +47,19 @@ function departure(end: Record<string, unknown> | undefined): string | undefined
   return utc(end.runwayTime) ?? utc(end.revisedTime) ?? utc(end.scheduledTime);
 }
 
+/** "2026-12-06 08:00+05:30" -> "2026-12-06T08:00", the airport's own clock. */
+function local(t: unknown): string | undefined {
+  const s = (t as { local?: string } | undefined)?.local;
+  const m = typeof s === 'string' ? /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(s) : null;
+  return m ? `${m[1]}T${m[2]}` : undefined;
+}
+
+/** The airport, for filling in a trip from a flight number. */
+function airport(a: Record<string, any> | undefined) {
+  if (!a?.iata) return undefined;
+  return { code: String(a.iata), city: String(a.municipalityName ?? a.shortName ?? a.name ?? a.iata), country: String(a.countryCode ?? ''), timeZone: String(a.timeZone ?? '') };
+}
+
 const MIN = 60000;
 const gap = (a: string | undefined, b: string | undefined) => (a && b ? Math.round((Date.parse(a) - Date.parse(b)) / MIN) : 0);
 
@@ -132,6 +145,11 @@ export function pick(f: Record<string, any>) {
     terminal: terminal(f.departure?.terminal),
     gate: typeof f.departure?.gate === 'string' ? f.departure.gate : undefined,
     arrivalTerminal: terminal(f.arrival?.terminal),
+    // For filling in a trip from just a flight number and date.
+    from: airport(f.departure?.airport),
+    to: airport(f.arrival?.airport),
+    departsLocal: local(f.departure?.scheduledTime),
+    landsLocal: local(f.arrival?.scheduledTime),
   };
 }
 
