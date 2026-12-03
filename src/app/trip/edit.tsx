@@ -6,8 +6,9 @@ import { DEFAULTS } from '../../domain/defaults';
 import { savedItems } from '../../domain/household';
 import { setPersonFlights, travellers, tripFor } from '../../domain/people';
 import { addTickets } from '../../domain/tickets';
-import { draftFromTicket, joinLegs, flightLeg, isReturnOf } from '../../domain/ticketDraft';
-import { describeTicket, hasTripDetails, type TicketDetails } from '../../domain/ticketParse';
+import { draftFromTicket, joinLegs, flightLeg, isReturnOf, withLookup } from '../../domain/ticketDraft';
+import { lookupFlight } from '../../live/api';
+import { describeTicket, hasTripDetails, isFlightNumber, type FlightDetails, type TicketDetails } from '../../domain/ticketParse';
 import { buildTimeline, defaultFlight } from '../../domain/timeline';
 import { autoTripName, isAutoName } from '../../domain/trips';
 import { journeyFlights, namedOn, sortJourneys } from '../../domain/journeys';
@@ -22,6 +23,7 @@ import { useAppData } from '../../state/AppData';
 import {
   DateTimeRow,
   MinutesStepper,
+  Row,
   PrimaryButton,
   Section,
   SwitchRow,
@@ -608,6 +610,7 @@ export default function EditTrip() {
               value={flight.departure}
               onChange={(departure) => setF({ departure })}
             />
+            <FlightNumberRow key={`out-${personId}`} leg={flight} onChange={setF} onFound={(d) => { flightTouched.current = true; setFlight((f) => withLookup(f, d)); }} />
             <Connections leg={flight} onChange={(connections) => setF({ connections })} />
             <SwitchRow label="International" value={flight.international} onChange={setInternational} />
             <MinutesStepper
@@ -687,6 +690,7 @@ export default function EditTrip() {
               value={returnFlight.departure}
               onChange={(departure) => setR({ departure })}
             />
+            <FlightNumberRow key={`home-${personId}`} leg={returnFlight} onChange={setR} onFound={(d) => setReturnFlight((f) => ({ ...withLookup(f, d), timeZoneConfirmed: true }))} />
             <Connections leg={returnFlight} onChange={(connections) => setR({ connections })} />
             <ZoneRow
               label="Flying home from"
@@ -746,6 +750,70 @@ export default function EditTrip() {
  * The flights a journey connects to that day, read from a second booking.
  * Shown under the first flight; each can be taken off.
  */
+/**
+ * The flight number, and a button that fills in the rest (airports, times,
+ * terminal) for the day set above, so a trip works without a ticket.
+ */
+function FlightNumberRow({ leg, onChange, onFound }: { leg: FlightLeg; onChange: (patch: Partial<FlightLeg>) => void; onFound: (d: FlightDetails) => void }) {
+  const [text, setText] = useState(leg.flightNumber ?? '');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => setText(leg.flightNumber ?? ''), [leg.flightNumber]);
+  const number = text.replace(/[\s-]/g, '').toUpperCase();
+  const valid = isFlightNumber(number);
+  // A lookup answers only the number and day it was asked for: changing
+  // either, or leaving this row, makes a slow answer stale.
+  const asked = useRef(0);
+  const day = leg.departure.slice(0, 10);
+  useEffect(() => {
+    asked.current++;
+  }, [number, day]);
+  useEffect(() => () => {
+    asked.current++;
+  }, []);
+  const keep = () => onChange({ flightNumber: valid ? number : undefined });
+  const fill = async () => {
+    if (!valid || busy) return;
+    keep();
+    setBusy(true);
+    setNote(null);
+    const mine = ++asked.current;
+    const got = await lookupFlight(number, day);
+    setBusy(false);
+    if (mine !== asked.current) return;
+    if (got === undefined) setNote("Couldn't look it up just now. Check you're online, or fill in the times yourself.");
+    else if (got === 'none') setNote(`No ${number} found on ${formatLocalDate(leg.departure)}. Check the date above, or fill in the times yourself.`);
+    else {
+      onFound(got);
+      const where = [got.from?.code, got.to?.code].filter(Boolean).join(' → ');
+      setNote(`Filled in ${where}, leaving ${got.departure!.slice(11)}${got.terminal ? ` from ${got.terminal}` : ''}. Check it matches your ticket.`);
+    }
+  };
+  return (
+    <>
+      <Row label="Flight number" hint="Fills in airports, times and terminal for this day">
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          onBlur={keep}
+          onSubmitEditing={fill}
+          placeholder="6E2008"
+          placeholderTextColor={colors.muted}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          returnKeyType="search"
+          style={styles.numberInput}
+          accessibilityLabel="Flight number"
+        />
+        <Pressable onPress={fill} disabled={!valid || busy} accessibilityRole="button" accessibilityLabel="Fill in from the flight number" style={styles.fillButton}>
+          {busy ? <ActivityIndicator /> : <Text style={[styles.fillText, !valid && styles.fillTextOff]}>Fill in</Text>}
+        </Pressable>
+      </Row>
+      {note ? <Text style={styles.lookupNote}>{note}</Text> : null}
+    </>
+  );
+}
+
 function Connections({ leg, onChange }: { leg: FlightLeg; onChange: (c: FlightLeg['connections']) => void }) {
   const list = leg.connections ?? [];
   if (list.length === 0) return null;
@@ -789,6 +857,11 @@ const styles = StyleSheet.create({
   personTextOn: { color: '#fff', fontWeight: '600' },
   personHint: { fontSize: 13, color: colors.muted, paddingHorizontal: space.l, paddingBottom: space.m },
   input: { flex: 1, fontSize: 16, color: colors.text, textAlign: 'right' },
+  numberInput: { minWidth: 84, fontSize: 16, color: colors.text, textAlign: 'right', paddingVertical: 4 },
+  fillButton: { marginLeft: space.m, minWidth: 56, alignItems: 'center' },
+  fillText: { fontSize: 15, fontWeight: '600', color: colors.accent },
+  fillTextOff: { color: colors.muted },
+  lookupNote: { fontSize: 13, color: colors.muted, paddingHorizontal: space.l, paddingBottom: space.m },
   name: { textAlign: 'left', paddingHorizontal: space.l, paddingVertical: 14 },
   fillBox: {
     backgroundColor: colors.card,

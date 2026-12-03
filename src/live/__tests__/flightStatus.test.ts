@@ -50,3 +50,19 @@ describe('flight-status answer', () => {
     expect(pick({ ...lateEvening, arrival }).likelyDeparts).toBeUndefined();
   });
 });
+
+describe('flight-status for filling in a trip', () => {
+  it('gives the airports and their own clock times', () => {
+    const f = {
+      ...lateEvening,
+      departure: { ...lateEvening.departure, airport: { iata: 'LKO', municipalityName: 'Lucknow', countryCode: 'IN', timeZone: 'Asia/Kolkata' } },
+      arrival: { ...lateEvening.arrival, airport: { iata: 'BOM', municipalityName: 'Mumbai', countryCode: 'IN', timeZone: 'Asia/Kolkata' } },
+    };
+    expect(pick(f)).toMatchObject({
+      from: { code: 'LKO', city: 'Lucknow', country: 'IN', timeZone: 'Asia/Kolkata' },
+      to: { code: 'BOM' },
+      departsLocal: '2026-12-01T20:45',
+      landsLocal: '2026-12-01T23:05',
+    });
+  });
+});

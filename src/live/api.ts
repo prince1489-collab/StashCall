@@ -1,4 +1,6 @@
 import { ensureSignedIn, supabase } from '../sync/client';
+import { AIRPORTS, type Airport } from '../domain/airports';
+import type { FlightDetails } from '../domain/ticketParse';
 import type { FlightLive, LiveStatus } from '../domain/types';
 
 /**
@@ -53,4 +55,34 @@ export async function fetchFlight(flight: string, date: string, from: string | u
 export async function fetchDrive(from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<number | undefined> {
   const r = await call<{ found?: boolean; seconds?: number }>('drive-time', { from, to });
   return r?.found && typeof r.seconds === 'number' && r.seconds > 0 ? r.seconds : undefined;
+}
+
+const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+function airportOf(v: unknown): Airport | undefined {
+  const a = v as Partial<Airport> | undefined;
+  if (!a || typeof a.code !== 'string' || !/^[A-Z]{3}$/.test(a.code)) return undefined;
+  const known = AIRPORTS[a.code];
+  if (known) return known;
+  if (typeof a.timeZone !== 'string' || !a.timeZone) return undefined;
+  return { code: a.code, city: typeof a.city === 'string' ? a.city : a.code, country: typeof a.country === 'string' ? a.country : '', timeZone: a.timeZone };
+}
+
+/**
+ * A flight's schedule from its number and day, to fill in a trip without a
+ * ticket: "none" when the service doesn't know it, undefined when it
+ * couldn't be asked (offline, or not set up).
+ */
+export async function lookupFlight(flight: string, date: string): Promise<FlightDetails | 'none' | undefined> {
+  const r = await call<Record<string, unknown>>('flight-status', { flight, date });
+  if (!r) return undefined;
+  const departure = typeof r.departsLocal === 'string' && LOCAL.test(r.departsLocal) ? r.departsLocal : undefined;
+  const from = airportOf(r.from);
+  if (r.found !== true || !departure || !from) return 'none';
+  const to = airportOf(r.to);
+  // A landing time is only usable where the trip can know that airport's clock.
+  const zoneKnown = !to || !!AIRPORTS[to.code] || to.timeZone === from.timeZone;
+  const arrival = zoneKnown && typeof r.landsLocal === 'string' && LOCAL.test(r.landsLocal) ? r.landsLocal : undefined;
+  const terminal = str(r.terminal);
+  return { flightNumber: flight, from, to, departure, ...(arrival && { arrival }), ...(terminal && { terminal }) };
 }

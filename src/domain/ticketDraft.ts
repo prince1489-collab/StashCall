@@ -73,6 +73,34 @@ export function flightLeg(
   };
 }
 
+/**
+ * A leg filled in from a flight-number lookup: airports, times and terminal
+ * from the lookup, while the person's own minutes (getting ready, the drive,
+ * packing) stay. The airport buffer follows domestic or international only
+ * if it was still the default.
+ */
+export function withLookup(leg: FlightLeg, d: FlightDetails): FlightLeg {
+  const next = flightLeg(d, leg.timeZone);
+  const wasDefault = leg.bufferMinutes === (leg.international ? DEFAULTS.bufferMinutesInternational : DEFAULTS.bufferMinutesDomestic);
+  return {
+    ...next,
+    travelMinutes: leg.travelMinutes,
+    getReadyMinutes: leg.getReadyMinutes,
+    packTime: leg.packTime,
+    bufferMinutes: wasDefault ? next.bufferMinutes : leg.bufferMinutes,
+    ...(leg.onwardMinutes !== undefined && next.lands && { onwardMinutes: leg.onwardMinutes }),
+    // A connecting journey keeps its later flights, final airport and landing:
+    // the lookup is for the first flight only, which lands at the connection.
+    ...(leg.connections?.length && {
+      connections: leg.connections,
+      destination: leg.destination,
+      lands: leg.lands,
+      onwardMinutes: leg.onwardMinutes,
+      arrives: d.arrival ?? leg.arrives,
+    }),
+  };
+}
+
 const lastArrival = (f: FlightDetails & { connections?: FlightDetails[] }) =>
   f.connections?.length ? f.connections[f.connections.length - 1].arrival : f.arrival;
 
