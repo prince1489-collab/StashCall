@@ -89,6 +89,15 @@ export function withLookup(leg: FlightLeg, d: FlightDetails): FlightLeg {
     packTime: leg.packTime,
     bufferMinutes: wasDefault ? next.bufferMinutes : leg.bufferMinutes,
     ...(leg.onwardMinutes !== undefined && next.lands && { onwardMinutes: leg.onwardMinutes }),
+    // A connecting journey keeps its later flights, final airport and landing:
+    // the lookup is for the first flight only, which lands at the connection.
+    ...(leg.connections?.length && {
+      connections: leg.connections,
+      destination: leg.destination,
+      lands: leg.lands,
+      onwardMinutes: leg.onwardMinutes,
+      arrives: d.arrival ?? leg.arrives,
+    }),
   };
 }
 

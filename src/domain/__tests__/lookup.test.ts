@@ -32,3 +32,18 @@ describe('filling a flight in from its number', () => {
     expect(withLookup(typed, found).bufferMinutes).toBe(200);
   });
 });
+
+describe('filling in the first flight of a connecting journey', () => {
+  it('keeps the later flights, the final airport and the landing', () => {
+    const typed = {
+      ...defaultFlight('2026-12-06T07:00', 'Asia/Kolkata', false),
+      flightNumber: '6E123',
+      destination: 'PGH',
+      lands: '2026-12-06T13:05',
+      connections: [{ departure: '2026-12-06T12:00', timeZone: 'Asia/Kolkata', flightNumber: '6E456', airport: 'DEL', destination: 'PGH' }],
+    };
+    const leg = withLookup(typed, found);
+    expect(leg).toMatchObject({ airport: 'BOM', destination: 'PGH', lands: '2026-12-06T13:05', arrives: '2026-12-06T09:10', terminal: 'T2' });
+    expect(leg.connections).toHaveLength(1);
+  });
+});

@@ -610,7 +610,7 @@ export default function EditTrip() {
               value={flight.departure}
               onChange={(departure) => setF({ departure })}
             />
-            <FlightNumberRow leg={flight} onChange={setF} onFound={(d) => { flightTouched.current = true; setFlight((f) => withLookup(f, d)); }} />
+            <FlightNumberRow key={`out-${personId}`} leg={flight} onChange={setF} onFound={(d) => { flightTouched.current = true; setFlight((f) => withLookup(f, d)); }} />
             <Connections leg={flight} onChange={(connections) => setF({ connections })} />
             <SwitchRow label="International" value={flight.international} onChange={setInternational} />
             <MinutesStepper
@@ -690,7 +690,7 @@ export default function EditTrip() {
               value={returnFlight.departure}
               onChange={(departure) => setR({ departure })}
             />
-            <FlightNumberRow leg={returnFlight} onChange={setR} onFound={(d) => setReturnFlight((f) => ({ ...withLookup(f, d), timeZoneConfirmed: true }))} />
+            <FlightNumberRow key={`home-${personId}`} leg={returnFlight} onChange={setR} onFound={(d) => setReturnFlight((f) => ({ ...withLookup(f, d), timeZoneConfirmed: true }))} />
             <Connections leg={returnFlight} onChange={(connections) => setR({ connections })} />
             <ZoneRow
               label="Flying home from"
@@ -761,15 +761,26 @@ function FlightNumberRow({ leg, onChange, onFound }: { leg: FlightLeg; onChange:
   useEffect(() => setText(leg.flightNumber ?? ''), [leg.flightNumber]);
   const number = text.replace(/[\s-]/g, '').toUpperCase();
   const valid = isFlightNumber(number);
+  // A lookup answers only the number and day it was asked for: changing
+  // either, or leaving this row, makes a slow answer stale.
+  const asked = useRef(0);
+  const day = leg.departure.slice(0, 10);
+  useEffect(() => {
+    asked.current++;
+  }, [number, day]);
+  useEffect(() => () => {
+    asked.current++;
+  }, []);
   const keep = () => onChange({ flightNumber: valid ? number : undefined });
   const fill = async () => {
     if (!valid || busy) return;
     keep();
     setBusy(true);
     setNote(null);
-    const date = leg.departure.slice(0, 10);
-    const got = await lookupFlight(number, date);
+    const mine = ++asked.current;
+    const got = await lookupFlight(number, day);
     setBusy(false);
+    if (mine !== asked.current) return;
     if (got === undefined) setNote("Couldn't look it up just now. Check you're online, or fill in the times yourself.");
     else if (got === 'none') setNote(`No ${number} found on ${formatLocalDate(leg.departure)}. Check the date above, or fill in the times yourself.`);
     else {

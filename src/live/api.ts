@@ -79,7 +79,10 @@ export async function lookupFlight(flight: string, date: string): Promise<Flight
   const departure = typeof r.departsLocal === 'string' && LOCAL.test(r.departsLocal) ? r.departsLocal : undefined;
   const from = airportOf(r.from);
   if (r.found !== true || !departure || !from) return 'none';
-  const arrival = typeof r.landsLocal === 'string' && LOCAL.test(r.landsLocal) ? r.landsLocal : undefined;
+  const to = airportOf(r.to);
+  // A landing time is only usable where the trip can know that airport's clock.
+  const zoneKnown = !to || !!AIRPORTS[to.code] || to.timeZone === from.timeZone;
+  const arrival = zoneKnown && typeof r.landsLocal === 'string' && LOCAL.test(r.landsLocal) ? r.landsLocal : undefined;
   const terminal = str(r.terminal);
-  return { flightNumber: flight, from, to: airportOf(r.to), departure, ...(arrival && { arrival }), ...(terminal && { terminal }) };
+  return { flightNumber: flight, from, to, departure, ...(arrival && { arrival }), ...(terminal && { terminal }) };
 }
