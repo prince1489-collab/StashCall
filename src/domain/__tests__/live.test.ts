@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_DATA } from '../../storage/store';
 import type { AppData } from '../../storage/store';
 import { checkNow } from '../../live/watch';
+import { leaveNews, saidByLeave } from '../leave';
 import { checkEvery, dueFlights, liveAlerts, livePlan, mergeLive, pruneLive, trackedFlights, withLive } from '../live';
 import { buildTimeline, defaultFlight } from '../timeline';
 import { drives, trafficAlert, trafficDue, withTraffic } from '../traffic';
@@ -280,6 +281,35 @@ describe('traffic after landing', () => {
   });
 });
 
+describe('one alert when the time to leave moves', () => {
+  const now = new Date(ist('2026-12-06T03:00'));
+  const mineLate = (late: number): Record<string, FlightLive> => ({
+    '6E100@2026-12-06': {
+      status: 'delayed',
+      scheduledDeparts: ist('2026-12-06T07:00'),
+      departs: new Date(new Date(ist('2026-12-06T07:00')).getTime() + late * 60000).toISOString(),
+      checkedAt: `c${late}`,
+    },
+  });
+
+  it('says when to leave and why, in place of the delay alert', () => {
+    const before = { trips: [trip()] };
+    const after = { trips: [trip(mineLate(40))] };
+    const news = leaveNews(before, after, 'me', now);
+    expect(news).toEqual([
+      { tripId: 't1', flight: '6E100', text: expect.stringMatching(/^Leave for the airport at \d\d:\d\d, 25 min later than before\. Your flight 6E100 is running 40 min late, now leaving at 07:40\.$/) },
+    ]);
+    expect(saidByLeave('Your flight 6E100 is running 40 min late, now leaving at 07:40.', news)).toBe(true);
+    expect(saidByLeave("Raj's flight 6E2008 is running 40 min late, now leaving at 08:40.", news)).toBe(false);
+  });
+
+  it('says nothing for small moves or a trip edited by hand', () => {
+    expect(leaveNews({ trips: [trip()] }, { trips: [trip(mineLate(5))] }, 'me', now)).toEqual([]);
+    const edited = { ...trip(), flight: { ...mine, departure: '2026-12-06T09:00' } };
+    expect(leaveNews({ trips: [trip()] }, { trips: [edited] }, 'me', now)).toEqual([]);
+  });
+});
+
 describe('one round of the watcher', () => {
   it('checks due flights and traffic, and patches them in', async () => {
     const data: AppData = { ...EMPTY_DATA, owners: people, meId: 'me', trips: [trip()], home: { lat: 19.07, lng: 72.88 } };
@@ -296,7 +326,11 @@ describe('one round of the watcher', () => {
     const after = r.patch(data);
     expect(Object.keys(after.trips[0].live!)).toHaveLength(3);
     expect(after.traffic?.['t1:out']).toMatchObject({ minutes: 75 });
-    expect(r.alerts).toHaveLength(1);
+    // Traffic to the airport is told with the leave time it moves, not here.
+    expect(r.alerts).toEqual([]);
+    const news = leaveNews(data, { trips: after.trips, traffic: after.traffic }, 'me', now);
+    expect(news).toHaveLength(1);
+    expect(news[0].text).toMatch(/^Leave for the airport at \d\d:\d\d, \d+ min earlier than before\. Traffic: about 1 h 15 min to Mumbai T2\.$/);
   });
 
   it('does nothing when the server functions are not set up', async () => {

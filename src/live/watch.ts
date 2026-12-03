@@ -56,7 +56,8 @@ export async function checkNow(data: AppData, now: Date, api: Fetchers): Promise
       const seconds = await api.drive(d.from, d.to);
       if (!seconds) continue;
       const minutes = roundDrive(seconds);
-      const said = trafficAlert(d, last, minutes, d.zone);
+      // Traffic to the airport is told with the leave time it moves (domain/leave.ts); after landing, here.
+      const said = d.landed ? trafficAlert(d, last, minutes, d.zone) : undefined;
       if (said) alerts.push(said);
       traffic[d.key] = { minutes, at: now.toISOString(), departure: d.departure };
     }
