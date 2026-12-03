@@ -1,6 +1,7 @@
 import { flightLeg, joinLegs } from './ticketDraft';
 import type { FlightDetails, TicketDetails } from './ticketParse';
-import { zonedToInstant } from './time';
+import { AIRPORTS } from './airports';
+import { addMinutes, zonedToInstant } from './time';
 import type { FlightLeg, Person } from './types';
 
 /** One flight on a journey, for listing: "07:00 6E 2134 BOM → DEL from T1". */
@@ -117,4 +118,18 @@ export function namedOn(text: string | undefined, people: Person[]): Person[] {
     const esc = first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`\\b${esc}\\b`, 'i').test(text);
   });
+}
+
+/**
+ * Whether a journey is over: an hour after it lands, or, without a landing
+ * time, three hours after its last flight leaves.
+ */
+export function journeyOver(f: FlightLeg, now: Date): boolean {
+  const end = f.lands
+    ? addMinutes(zonedToInstant(f.lands, (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone), 60)
+    : (() => {
+        const last = f.connections?.length ? f.connections[f.connections.length - 1] : undefined;
+        return addMinutes(zonedToInstant(last?.departure ?? f.departure, last?.timeZone ?? f.timeZone), 180);
+      })();
+  return now.getTime() > end.getTime();
 }
