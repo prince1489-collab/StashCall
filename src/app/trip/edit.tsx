@@ -78,13 +78,20 @@ export default function EditTrip() {
   const { data, currentTrip, saveTrip, deleteTrip, update } = useAppData();
   const { askPermission } = useReminders();
   const params = useLocalSearchParams<Params>();
-  // Person mode: the same form, editing only one person's flights on the trip.
-  const personMode = !!params.person && !!currentTrip && params.new !== '1';
-  const [personId, setPersonId] = useState(
-    params.person === 'ask' ? (data.meId ?? data.owners[0]?.id ?? '') : (params.person ?? ''),
+  const editing = !!currentTrip && params.new !== '1';
+  // Whose flights this edit is for: nobody picked means everyone, the trip's
+  // own flights. Picking people edits just their flights (person mode);
+  // everything else on the trip is shared either way.
+  const [whose, setWhose] = useState<string[]>(() =>
+    editing && params.person ? [params.person === 'ask' ? (data.meId ?? data.owners[0]?.id ?? '') : params.person].filter(Boolean) : [],
   );
+  const personMode = editing && whose.length > 0;
+  const personId = whose[0] ?? '';
+  const setPersonId = (id: string) => setWhose([id]);
   const person = data.owners.find((p) => p.id === personId);
-  const existing = params.new === '1' ? undefined : personMode ? tripFor(currentTrip!, personId) : currentTrip;
+  const existing = editing ? currentTrip : undefined;
+  // The flights the form starts with: the picked person's, or the trip's.
+  const startFlights = existing && personMode ? tripFor(existing, personId) : existing;
 
   const [name, setName] = useState(existing?.name ?? '');
   // A name StashCall made up follows the journey: add the Delhi → Pantnagar
@@ -95,15 +102,15 @@ export default function EditTrip() {
     nameTouched.current = true;
     setName(n);
   };
-  const [hasFlight, setHasFlight] = useState(existing ? !!existing.flight : true);
+  const [hasFlight, setHasFlight] = useState(startFlights ? !!startFlights.flight : true);
   const [flight, setFlight] = useState<FlightLeg>(
-    existing?.flight ?? defaultFlight(localDaysFromNow(7, 10), deviceZone(), true),
+    startFlights?.flight ?? existing?.flight ?? defaultFlight(localDaysFromNow(7, 10), deviceZone(), true),
   );
   const [hasCheckout, setHasCheckout] = useState(!!existing?.checkout);
   const [checkout, setCheckout] = useState<HotelCheckout>(existing?.checkout ?? newCheckout());
-  const [hasReturn, setHasReturn] = useState(!!existing?.returnFlight);
+  const [hasReturn, setHasReturn] = useState(!!startFlights?.returnFlight);
   const [returnFlight, setReturnFlight] = useState<FlightLeg>(
-    existing?.returnFlight ?? defaultFlight(localDaysFromNow(14, 10), deviceZone(), true),
+    startFlights?.returnFlight ?? existing?.returnFlight ?? defaultFlight(localDaysFromNow(14, 10), deviceZone(), true),
   );
 
   // Ticket screenshots added on this screen. They're deleted again if the
@@ -251,11 +258,12 @@ export default function EditTrip() {
 
   // Picking someone else shows their flights, except a leg read from the
   // screenshot, which is what the user is assigning to them.
-  const firstPerson = useRef(personId);
+  const shownFor = personMode ? personId : '';
+  const firstPerson = useRef(shownFor);
   useEffect(() => {
-    if (!personMode || personId === firstPerson.current) return;
-    firstPerson.current = personId;
-    const theirs = tripFor(currentTrip!, personId);
+    if (!editing || shownFor === firstPerson.current) return;
+    firstPerson.current = shownFor;
+    const theirs = shownFor ? tripFor(currentTrip!, shownFor) : currentTrip!;
     if (!fromTicket.current.flight) {
       setHasFlight(!!theirs.flight);
       if (theirs.flight) setFlight(theirs.flight);
@@ -269,7 +277,7 @@ export default function EditTrip() {
     } else if (readLegs.current.returnFlight.length > 0) {
       setReturnFlight(read(personId, 'returnFlight'));
     }
-  }, [personId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shownFor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Screenshots and PDFs shared to StashCall arrive already read. PDFs are
   // read but not kept, so a PDF-only share has details and no tickets.
@@ -396,9 +404,14 @@ export default function EditTrip() {
   // Same for the flight home: it leaves from wherever you are staying.
   const returnZoneUnset = hasReturn && hasFlight && flight.international && !returnFlight.timeZoneConfirmed;
 
+  /** Flights for the people picked; the rest of the trip (name, who's going, checkout) as for everyone. */
   const savePerson = async () => {
-    if (!currentTrip || !person) {
+    if (!currentTrip || whose.length === 0) {
       Alert.alert('Whose flights are these?', 'Pick a person first.');
+      return;
+    }
+    if (zoneUnset) {
+      Alert.alert("Choose the hotel's time zone", 'Pick where the hotel is, so the checkout reminders arrive on time.');
       return;
     }
     if (returnZoneUnset) {
@@ -409,12 +422,23 @@ export default function EditTrip() {
     saved.current = true;
     const out = hasFlight ? flight : undefined;
     const home = hasReturn ? returnFlight : undefined;
+    const refs = findBookingRefs(readText);
     await update((d) => {
-      let next = keepRefs(setPersonFlights(d, tripId, person.id, { flight: out, returnFlight: home }), tripId, findBookingRefs(readText), person.id);
-      // Their own flights mean they're going.
-      const t = next.trips.find((x) => x.id === tripId);
-      if (t?.travellerIds && !t.travellerIds.includes(person.id))
-        next = { ...next, trips: next.trips.map((x) => (x.id === tripId ? { ...x, travellerIds: [...x.travellerIds!, person.id] } : x)) };
+      // The shared part first: the trip's own flights stay as they are.
+      const shared = (t: Trip): Trip => ({
+        ...t,
+        name: name.trim() || t.name,
+        checkout: hasCheckout ? checkout : undefined,
+        travellerIds: data.owners.length > 0 && data.owners.some((p) => !going.includes(p.id)) ? going : undefined,
+      });
+      let next = { ...d, trips: d.trips.map((t) => (t.id === tripId ? shared(t) : t)) };
+      for (const pid of whose) {
+        next = keepRefs(setPersonFlights(next, tripId, pid, { flight: out, returnFlight: home }), tripId, refs, pid);
+        // Their own flights mean they're going.
+        const t = next.trips.find((x) => x.id === tripId);
+        if (t?.travellerIds && !t.travellerIds.includes(pid))
+          next = { ...next, trips: next.trips.map((x) => (x.id === tripId ? { ...x, travellerIds: [...x.travellerIds!, pid] } : x)) };
+      }
       return added.length > 0 ? addTickets(next, tripId, added) : next;
     });
     await askPermission();
@@ -484,6 +508,21 @@ export default function EditTrip() {
     ]);
   };
 
+  // Who the flights can be for, and what picking them means.
+  const goingPeople = editing ? travellers(currentTrip!, data.owners) : [];
+  const names = (ids: string[]) => {
+    const ns = ids.map((id) => data.owners.find((p) => p.id === id)?.name ?? 'Someone');
+    return ns.length <= 1 ? (ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`;
+  };
+  const ownFlights = goingPeople.filter((p) => currentTrip?.personFlights?.[p.id]).map((p) => p.id);
+  const differ =
+    personMode && whose.length > 1 && new Set(whose.map((id) => JSON.stringify([tripFor(currentTrip!, id).flight ?? null, tripFor(currentTrip!, id).returnFlight ?? null]))).size > 1;
+  const whoseHint = !personMode
+    ? ownFlights.length > 0
+      ? `The trip's flights. ${names(ownFlights)} ${ownFlights.length === 1 ? 'has' : 'have'} their own flights, which stay as they are. Pick ${ownFlights.length === 1 ? names(ownFlights) : 'them'} above to change those.`
+      : "The trip's flights, for everyone going."
+    : `Flights for ${names(whose)}.${differ ? ` Their flights are different now; saving gives ${whose.length === 2 ? 'both' : 'all'} of them these.` : ''} Everything else on the trip is shared.`;
+
   const inPast = preview.length > 0 && preview[preview.length - 1].at.getTime() < Date.now();
 
   return (
@@ -535,31 +574,6 @@ export default function EditTrip() {
         ) : null}
       </View>
 
-      {personMode ? (
-        <Section title="Whose flights?">
-          <View style={styles.people}>
-            {travellers(currentTrip!, data.owners).map((p) => {
-              const on = p.id === personId;
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => setPersonId(p.id)}
-                  style={[styles.person, on && styles.personOn]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: on }}
-                >
-                  <Text style={[styles.personText, on && styles.personTextOn]}>{p.name}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={styles.personHint}>
-            {person ? `${person.name}'s own flights on ${currentTrip!.name}. Everything else on the trip is shared.` : 'Pick whose flights these are.'}
-          </Text>
-        </Section>
-      ) : null}
-
-      {personMode ? null : (
       <Section title="Trip name">
         <TextInput
           value={name}
@@ -573,9 +587,8 @@ export default function EditTrip() {
           returnKeyType="done"
         />
       </Section>
-      )}
 
-      {data.owners.length > 0 && !personMode ? (
+      {data.owners.length > 0 ? (
         <Section title="Who's going?">
           <View style={styles.people}>
             {data.owners.map((p) => {
@@ -593,6 +606,36 @@ export default function EditTrip() {
               );
             })}
           </View>
+        </Section>
+      ) : null}
+
+      {editing && goingPeople.length > 1 ? (
+        <Section title="Whose flights?">
+          <View style={styles.people}>
+            <Pressable
+              onPress={() => setWhose([])}
+              style={[styles.person, !personMode && styles.personOn]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: !personMode }}
+            >
+              <Text style={[styles.personText, !personMode && styles.personTextOn]}>Everyone</Text>
+            </Pressable>
+            {goingPeople.map((p) => {
+              const on = whose.includes(p.id);
+              return (
+                <Pressable
+                  key={p.id}
+                  onPress={() => setWhose((w) => (on ? w.filter((x) => x !== p.id) : [...w, p.id]))}
+                  style={[styles.person, on && styles.personOn]}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                >
+                  <Text style={[styles.personText, on && styles.personTextOn]}>{on ? '✓ ' : ''}{p.name}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.personHint}>{whoseHint}</Text>
         </Section>
       ) : null}
 
@@ -644,7 +687,6 @@ export default function EditTrip() {
         ) : null}
       </Section>
 
-      {personMode ? null : (
       <Section title="Hotel checkout">
         <SwitchRow
           label="Remind me before checkout"
@@ -673,7 +715,6 @@ export default function EditTrip() {
           </>
         ) : null}
       </Section>
-      )}
 
       <Section title="Flight home">
         <SwitchRow
@@ -736,8 +777,8 @@ export default function EditTrip() {
         </View>
       ) : null}
 
-      <PrimaryButton label={personMode ? (person ? `Save ${person.name}'s flights` : 'Save flights') : 'Save trip'} onPress={save} />
-      {existing && !personMode ? (
+      <PrimaryButton label="Save trip" onPress={save} />
+      {existing ? (
         <Text style={styles.delete} onPress={remove} accessibilityRole="button">
           Delete trip
         </Text>

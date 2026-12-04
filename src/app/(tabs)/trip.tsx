@@ -160,7 +160,6 @@ function TripDetail({ trip }: { trip: Trip }) {
   const planOf = (id?: string) => (id === data.meId ? withTraffic(livePlan(trip, id), data.traffic, now) : livePlan(trip, id));
   const plan = planOf(person?.id ?? data.meId);
   const mine = planOf(data.meId);
-  const own = person && trip.personFlights?.[person.id] !== undefined;
   const steps = buildTimeline(plan);
   // Once the way there is over, it folds away and the way home leads.
   const outDone = !!plan.flight && journeyOver(plan.flight, now);
@@ -219,16 +218,6 @@ function TripDetail({ trip }: { trip: Trip }) {
             })}
           </View>
         </View>
-      ) : null}
-      {person && going.length > 1 ? (
-        <Text
-          style={styles.editFlights}
-          onPress={() => router.push({ pathname: '/trip/edit', params: { person: person.id } })}
-          accessibilityRole="button"
-        >
-          {plan.flight ? `Edit ${person.name}'s flights` : `Add ${person.name}'s flights`}
-          {own || !plan.flight ? '' : ' (same as the trip)'} ›
-        </Text>
       ) : null}
       {plan.flight && outDone && !showDone ? (
         <Text style={styles.doneJourney} onPress={() => setShowDone(true)} accessibilityRole="button">
