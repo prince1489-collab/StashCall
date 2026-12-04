@@ -9,7 +9,7 @@ import { tripChecklistText } from '../../domain/shareText';
 import { checkInPath } from '../../domain/checkin';
 import { doneLabel, stepDone, stepFlight, toggleStep } from '../../domain/stepsDone';
 import { buildTimeline } from '../../domain/timeline';
-import { journeyFlights } from '../../domain/journeys';
+import { journeyFlights, journeyOver } from '../../domain/journeys';
 import { formatTripDays, pastTrips, tripSpan, upcomingTrips } from '../../domain/trips';
 import { stepItemNames } from '../../domain/tripItems';
 import type { Person, Trip } from '../../domain/types';
@@ -162,6 +162,9 @@ function TripDetail({ trip }: { trip: Trip }) {
   const mine = planOf(data.meId);
   const own = person && trip.personFlights?.[person.id] !== undefined;
   const steps = buildTimeline(plan);
+  // Once the way there is over, it folds away and the way home leads.
+  const outDone = !!plan.flight && journeyOver(plan.flight, now);
+  const [showDone, setShowDone] = useState(false);
   // Whose plan this is: ticks on it are theirs, whoever taps them.
   const planId = person?.id ?? data.meId;
   // Ride links are for the person holding this phone.
@@ -227,14 +230,18 @@ function TripDetail({ trip }: { trip: Trip }) {
           {own || !plan.flight ? '' : ' (same as the trip)'} ›
         </Text>
       ) : null}
-      {plan.flight ? (
-        <Journey label="Getting there" f={plan.flight} lead>
-          {isMe ? <JourneyRides f={plan.flight} leave={steps.find((s) => s.kind === 'leave')} home={false} places={places} dark /> : null}
+      {plan.flight && outDone && !showDone ? (
+        <Text style={styles.doneJourney} onPress={() => setShowDone(true)} accessibilityRole="button">
+          ✓ Getting there · {route(plan.flight)} · done. Show ›
+        </Text>
+      ) : plan.flight ? (
+        <Journey label="Getting there" f={plan.flight} lead={!outDone}>
+          {isMe && !outDone ? <JourneyRides f={plan.flight} leave={steps.find((s) => s.kind === 'leave')} home={false} places={places} dark /> : null}
         </Journey>
       ) : null}
       {plan.returnFlight ? (
-        <Journey label="Coming home" f={plan.returnFlight}>
-          {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} /> : null}
+        <Journey label="Coming home" f={plan.returnFlight} lead={!!plan.flight && outDone}>
+          {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} dark={!!plan.flight && outDone} /> : null}
         </Journey>
       ) : null}
       {plan.flight || plan.returnFlight ? (
@@ -383,6 +390,7 @@ const styles = StyleSheet.create({
   sectionHeading: { fontSize: 12, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.muted, marginTop: space.xl, marginBottom: space.xs },
   journey: { backgroundColor: colors.card, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: space.l, marginTop: space.m, gap: 6 },
   journeyLead: { backgroundColor: colors.accent, borderColor: colors.accent },
+  doneJourney: { fontSize: 14, color: colors.muted, marginBottom: space.m, paddingVertical: space.s },
   journeyLabel: { fontSize: 12, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.muted },
   journeyRoute: { fontSize: 26, fontFamily: fonts.display, color: colors.text, marginBottom: 2 },
   leg: { flexDirection: 'row', gap: space.m, alignItems: 'baseline' },
