@@ -62,6 +62,12 @@ export function listItems(names: string[], max = 6): string {
   return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 }
 
+/** "Your flight departs at 08:40 (6E2008 from T2 · 40 min late). Traffic: about 1 h 10 min to the airport, checked 06:10." */
+function leaveBody(takeoff: TimelineStep | undefined, leave: TimelineStep, what: string): string {
+  if (!takeoff) return 'Time to go.';
+  return [`${what} departs at ${takeoff.localTime}${takeoff.detail ? ` (${takeoff.detail})` : ''}.`, leave.detail && `${leave.detail}.`].filter(Boolean).join(' ');
+}
+
 function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { title: string; body: string } | null {
   const find = (k: StepKind) => steps.find((s) => s.kind === k);
   const list = listItems(items);
@@ -84,7 +90,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       const takeoff = find('takeoff');
       return {
         title: 'Time to leave for the airport',
-        body: takeoff ? `Your flight departs at ${takeoff.localTime}.` : 'Time to go.',
+        body: leaveBody(takeoff, step, 'Your flight'),
       };
     }
     case 'sweep': {
@@ -120,7 +126,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       const takeoff = find('returnTakeoff');
       return {
         title: 'Time to leave for the airport',
-        body: takeoff ? `Your flight home departs at ${takeoff.localTime}.` : 'Time to go.',
+        body: leaveBody(takeoff, step, 'Your flight home'),
       };
     }
     default:

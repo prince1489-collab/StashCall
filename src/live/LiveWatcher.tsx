@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
-import type { Trip } from '../domain/types';
+import type { AppData } from '../storage/store';
 import { useAppData } from '../state/AppData';
 import { flightNews, tell } from './news';
 import { fetchDrive, fetchFlight } from './api';
@@ -16,13 +16,13 @@ export function LiveWatcher() {
   const { data, ready, update } = useAppData();
   const latest = useRef(data);
   latest.current = data;
-  const seen = useRef<Trip[] | null>(null);
+  const seen = useRef<Pick<AppData, 'trips' | 'traffic'> | null>(null);
 
-  // Tell about flight changes however they arrived: this phone's check, or another phone's through sync.
+  // Tell about flight and leave-time changes however they arrived: this phone's check, or another phone's through sync.
   useEffect(() => {
     if (!ready) return;
     if (seen.current) tell(flightNews(seen.current, data)).catch(() => {});
-    seen.current = data.trips;
+    seen.current = { trips: data.trips, traffic: data.traffic };
   }, [ready, data]);
 
   useEffect(() => {
