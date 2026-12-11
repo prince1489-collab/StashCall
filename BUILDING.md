@@ -30,18 +30,34 @@ npx eas-cli@latest build --platform android --profile preview
 
 Say **yes** when asked to generate a new Android keystore. When the build finishes, Expo shows a link and QR code. Testers open it on their Android phone and install the APK. No Play Store review is needed.
 
-## iPhone: TestFlight (about 30 minutes, plus Apple's beta review)
+## iPhone: TestFlight (about 30 minutes, plus Apple's processing)
+
+You need an Apple Developer Program membership (paid yearly) on the Apple ID you use. In the Codespaces terminal:
 
 ```bash
+git checkout main && git pull
 npx eas-cli@latest build --platform ios --profile production
+```
+
+This one has to be run in the terminal yourself, not through Copilot chat, because it asks questions:
+
+1. **Log in to your Apple account?** Yes. Enter the Apple ID email and password, then the 6-digit code Apple sends to your iPhone or Mac.
+2. Pick your team if asked.
+3. Say **yes** to every "Generate a new..." question (bundle ID `com.stashcall.app`, distribution certificate, provisioning profile). EAS keeps them, so later builds don't ask again.
+
+When the build finishes (about 20 to 30 minutes), send it to TestFlight:
+
+```bash
 npx eas-cli@latest submit --platform ios --latest
 ```
 
-Sign in with your Apple Developer account when asked, and let EAS create the certificates and the App Store Connect app (bundle ID `com.stashcall.app`). After the upload is processed (10 to 30 minutes):
+Log in the same way. It creates the StashCall app in App Store Connect the first time. After Apple processes the upload (10 to 30 minutes):
 
-1. In App Store Connect, open StashCall, then TestFlight.
-2. Add yourself under **Internal Testing** to install straight away.
+1. Install **TestFlight** from the App Store on your iPhone.
+2. In App Store Connect, open StashCall, then TestFlight, and add yourself under **Internal Testing**. The build appears in the TestFlight app straight away.
 3. For other testers, create an **External** group, add their emails, and submit the build for beta review. It usually takes under a day.
+
+The app says it uses no special encryption (`ITSAppUsesNonExemptEncryption` in app.json), so TestFlight doesn't ask about export compliance for each build.
 
 ## Later builds
 
