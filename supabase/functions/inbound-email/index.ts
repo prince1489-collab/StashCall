@@ -130,7 +130,7 @@ function bytes(base64: string): Uint8Array {
   return out;
 }
 
-async function handle(req: Request): Promise<Response> {
+export async function handle(req: Request): Promise<Response> {
   const env = (globalThis as any).Deno.env;
   const secret = env.get('INBOUND_SECRET');
   const url = env.get('SUPABASE_URL');
@@ -159,15 +159,20 @@ async function handle(req: Request): Promise<Response> {
 
   const id = crypto.randomUUID();
   const attachments: { name: string; path: string; type: string }[] = [];
-  for (const f of mail.files) {
-    const name = attachments.some((a) => a.name === f.name) ? `${attachments.length + 1}-${f.name}` : f.name;
-    const path = `${household}/inbox/${id}/${name}`;
+  for (const [i, f] of mail.files.entries()) {
+    // Numbered, so two files with the same name never overwrite each other.
+    const path = `${household}/inbox/${id}/${i + 1}-${f.name}`;
     const up = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': f.type, 'x-upsert': 'true' },
       body: bytes(f.content) as unknown as BodyInit,
     });
-    if (up.ok) attachments.push({ name, path, type: f.type });
+    if (!up.ok) {
+      // The booking may only be in the PDF: fail, so the email service tries again later.
+      await removeFiles(url, auth, attachments.map((a) => a.path));
+      return json({ error: `storage said ${up.status}` }, 502);
+    }
+    attachments.push({ name: f.name, path, type: f.type });
   }
 
   const saved = await rest('inbox', {
@@ -175,32 +180,37 @@ async function handle(req: Request): Promise<Response> {
     headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({ id, household_id: household, sender: mail.sender, subject: mail.subject, body: mail.body, attachments }),
   });
-  if (!saved.ok) return json({ error: `database said ${saved.status}` }, 502);
+  if (!saved.ok) {
+    await removeFiles(url, auth, attachments.map((a) => a.path));
+    return json({ error: `database said ${saved.status}` }, 502);
+  }
 
-  await prune(rest, url, auth, household);
+  await prune(rest, url, auth);
   return json({ stored: true });
 }
 
-/** Removes the household's emails older than KEEP_DAYS, and their files. */
-async function prune(
-  rest: (path: string, init?: RequestInit) => Promise<Response>,
-  url: string,
-  auth: Record<string, string>,
-  household: string,
-): Promise<void> {
+async function removeFiles(url: string, auth: Record<string, string>, paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  await fetch(`${url}/storage/v1/object/${BUCKET}`, {
+    method: 'DELETE',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prefixes: paths }),
+  }).catch(() => undefined);
+}
+
+/**
+ * Removes every household's emails older than KEEP_DAYS, and their files.
+ * The app also clears its own household's old emails when it opens, so a
+ * household that stops forwarding is tidied up too.
+ */
+async function prune(rest: (path: string, init?: RequestInit) => Promise<Response>, url: string, auth: Record<string, string>): Promise<void> {
   try {
     const before = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
-    const where = `household_id=eq.${household}&received_at=lt.${encodeURIComponent(before)}`;
-    const old = await rest(`inbox?${where}&select=attachments`);
+    const where = `received_at=lt.${encodeURIComponent(before)}`;
+    const old = await rest(`inbox?${where}&select=attachments&limit=200`);
     if (!old.ok) return;
     const paths = ((await old.json()) as { attachments: { path: string }[] }[]).flatMap((r) => r.attachments.map((a) => a.path));
-    if (paths.length > 0) {
-      await fetch(`${url}/storage/v1/object/${BUCKET}`, {
-        method: 'DELETE',
-        headers: { ...auth, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prefixes: paths }),
-      });
-    }
+    await removeFiles(url, auth, paths);
     await rest(`inbox?${where}`, { method: 'DELETE' });
   } catch {
     // Tidying up can wait for the next email.

@@ -28,15 +28,23 @@ export async function householdAddress(sb: SupabaseClient, householdId: string):
   return forwardingAddress(inbound, data);
 }
 
-/** The household's emails, newest first. */
-export async function fetchInbox(sb: SupabaseClient, householdId: string): Promise<InboxEmail[]> {
+export const KEEP_DAYS = 30;
+
+/** Whether an email is past its 30 days. */
+export const expired = (receivedAt: string, now = new Date()) => now.getTime() - Date.parse(receivedAt) > KEEP_DAYS * 864e5;
+
+/**
+ * The household's emails, newest first. Any past their 30 days are removed
+ * here too, so a household that stops forwarding doesn't keep them.
+ */
+export async function fetchInbox(sb: SupabaseClient, householdId: string, now = new Date()): Promise<InboxEmail[]> {
   const { data, error } = await sb
     .from('inbox')
     .select('id,received_at,sender,subject,body,attachments')
     .eq('household_id', householdId)
     .order('received_at', { ascending: false });
   if (error || !data) return [];
-  return data.map((r) => ({
+  const emails: InboxEmail[] = data.map((r) => ({
     id: r.id,
     receivedAt: r.received_at,
     sender: r.sender ?? undefined,
@@ -44,6 +52,9 @@ export async function fetchInbox(sb: SupabaseClient, householdId: string): Promi
     body: r.body ?? '',
     attachments: Array.isArray(r.attachments) ? r.attachments : [],
   }));
+  const old = emails.filter((e) => expired(e.receivedAt, now));
+  for (const e of old) await removeEmail(sb, e).catch(() => false);
+  return emails.filter((e) => !expired(e.receivedAt, now));
 }
 
 /** Deletes an email and its attachments: once its booking is saved, or when it isn't one. */
