@@ -1,3 +1,4 @@
+import { InboxBanner } from '../../inbox/InboxBanner';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -56,6 +57,7 @@ export default function Today() {
           <Logo size={44} />
           <Text style={styles.brand}>StashCall</Text>
         </View>
+        <InboxBanner />
         <Text style={styles.emptyTitle}>Never leave the important things behind.</Text>
         <View style={styles.steps}>
           {HOW_IT_WORKS.map((s, i) => (
@@ -91,6 +93,7 @@ export default function Today() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.tripName}>{currentTrip.name}</Text>
+      <InboxBanner />
       {savedItems(data.items).length === 0 ? (
         <View style={styles.nudge}>
           <Text style={styles.nudgeTitle}>What do you tend to forget?</Text>

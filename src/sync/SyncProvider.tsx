@@ -31,6 +31,8 @@ export type SyncStatus = 'not-set-up' | 'off' | 'syncing' | 'synced' | 'offline'
 interface SyncContext {
   status: SyncStatus;
   inviteCode?: string;
+  /** The household this phone shares with, once it has one. */
+  householdId?: string;
   /** Starts a household from this phone's data. Returns the invite code. */
   create: () => Promise<string>;
   /** Joins with an invite code. False when the code is wrong. */
@@ -252,6 +254,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     () => ({
       status: stored.householdId ? status : SHARING_SET_UP ? 'off' : 'not-set-up',
       inviteCode: stored.inviteCode,
+      householdId: stored.householdId,
       create,
       join,
       leave,
