@@ -32,14 +32,22 @@ async function download(sb: SupabaseClient, path: string, name: string): Promise
  * picture attachments first, kept with the trip as pictures, then the
  * email's own words if the attachments had no flight or stay in them.
  */
-export async function readEmail(sb: SupabaseClient, email: InboxEmail): Promise<{ readings: TicketReading[]; tickets: Ticket[] }> {
+export async function readEmail(
+  sb: SupabaseClient,
+  email: InboxEmail,
+): Promise<{ readings: TicketReading[]; tickets: Ticket[]; missing: number }> {
   const readings: TicketReading[] = [];
   const tickets: Ticket[] = [];
+  // Attachments that couldn't be fetched: the email must stay for another try.
+  let missing = 0;
   const keep = (uri: string) => tickets.push({ id: newId(), uri, addedAt: new Date().toISOString() });
 
   for (const a of email.attachments) {
     const file = await download(sb, a.path, a.name);
-    if (!file) continue;
+    if (!file) {
+      missing++;
+      continue;
+    }
     if (a.type === 'application/pdf') {
       readings.push(await readPdfTicket(file.uri));
       for (const uri of await pdfPages(file.uri)) keep(uri);
@@ -59,5 +67,5 @@ export async function readEmail(sb: SupabaseClient, email: InboxEmail): Promise<
     const lines = email.body.split('\n').filter((l) => l.trim());
     readings.unshift({ details: parseTicketText(lines), blocks: lines.length, text: email.body });
   }
-  return { readings, tickets };
+  return { readings, tickets, missing };
 }

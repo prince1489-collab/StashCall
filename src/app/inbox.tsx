@@ -59,7 +59,12 @@ export default function Inbox() {
     if (!sb) return;
     setBusyId(email.id);
     try {
-      const { readings, tickets } = await readEmail(sb, email);
+      const { readings, tickets, missing } = await readEmail(sb, email);
+      if (missing > 0) {
+        // Never add half an email: the clearing that follows would lose the missing file.
+        Alert.alert("Couldn't fetch the attachments", 'Check your connection and try again. The email is kept until then.');
+        return;
+      }
       const result = await routeBooking(ctx, readings, tickets, email.id);
       // Saved straight onto a trip: done with the email. The trip form clears it when saved.
       if (result === 'saved') await inbox.remove(email);

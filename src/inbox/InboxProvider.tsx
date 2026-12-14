@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 
@@ -30,17 +30,24 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const [address, setAddress] = useState<string>();
   const [emails, setEmails] = useState<InboxEmail[]>([]);
   const [loading, setLoading] = useState(false);
+  // Which household the shown address and emails belong to. An answer that
+  // comes back after the phone left or joined another household is dropped.
+  const current = useRef(householdId);
+  current.current = householdId;
+
+  // A different household (or none): nothing of the old one stays on screen.
+  useEffect(() => {
+    setEmails([]);
+    setAddress(undefined);
+  }, [householdId]);
 
   const refresh = useCallback(async () => {
     const sb = supabase();
-    if (!sb || !householdId || !INBOX_SET_UP) {
-      setEmails([]);
-      setAddress(undefined);
-      return;
-    }
+    if (!sb || !householdId || !INBOX_SET_UP) return;
     setLoading(true);
     try {
       const [addr, list] = await Promise.all([householdAddress(sb, householdId), fetchInbox(sb, householdId)]);
+      if (current.current !== householdId) return;
       setAddress(addr);
       setEmails(list);
     } catch {
