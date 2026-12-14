@@ -39,10 +39,19 @@ is what keeps strangers out.
 Put the inbound address in `app.json` under `extra.inboxAddress` (or send
 it to Claude, it isn't secret), then build as usual.
 
+## Using it
+
+Settings → **Booking emails** shows your household's address (a phone
+that doesn't share trips yet gets a "Get my forwarding address" button,
+which starts a household). Forward a booking there; a "booking email to
+check" card shows on Today. **Add to StashCall** reads it like a shared
+ticket and opens the trip form to check and save. The email is cleared
+once the trip is saved.
+
 ## What it does
 
 - The app asks Supabase for the household's code and shows
-  `abc123…+code@inbound.postmarkapp.com` in Settings.
+  `abc123…+code@inbound.postmarkapp.com`.
 - Postmark passes each email to the function, which files it, with any PDF
   or picture attachments, in that household's inbox. Only its members can
   read it.

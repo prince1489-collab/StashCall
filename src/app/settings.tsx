@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import { sendFeedback } from '../feedback/sendFeedback';
 import { useAppData } from '../state/AppData';
+import { useInbox } from '../inbox/InboxProvider';
 import { useSync } from '../sync/SyncProvider';
 import type { InsuranceCover } from '../domain/types';
 import { COVER_LABELS } from '../ui/BeforeYouGo';
@@ -16,6 +17,7 @@ import { colors, space } from '../ui/theme';
 export default function Settings() {
   const { data, resetAll, update } = useAppData();
   const sync = useSync();
+  const inbox = useInbox();
 
   const deleteAll = () =>
     Alert.alert(
@@ -43,6 +45,14 @@ export default function Settings() {
       <Section title="Family sharing">
         <Nav onPress={() => router.push('/household')}>
           Share trips with the people you travel with
+        </Nav>
+      </Section>
+
+      <Section title="Booking emails">
+        <Nav onPress={() => router.push('/inbox')}>
+          {inbox.emails.length > 0
+            ? `${inbox.emails.length} to check`
+            : 'Forward airline and hotel emails to add them to a trip'}
         </Nav>
       </Section>
 

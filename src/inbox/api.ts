@@ -69,3 +69,12 @@ export async function attachmentLink(sb: SupabaseClient, path: string): Promise<
   const { data } = await sb.storage.from('tickets').createSignedUrl(path, 60);
   return data?.signedUrl;
 }
+
+/** Deletes an email by id, with its attachments: once the trip made from it is saved. */
+export async function removeEmailById(sb: SupabaseClient, id: string): Promise<boolean> {
+  const { data } = await sb.from('inbox').select('attachments').eq('id', id).maybeSingle();
+  const paths = Array.isArray(data?.attachments) ? (data.attachments as { path: string }[]).map((a) => a.path) : [];
+  if (paths.length > 0) await sb.storage.from('tickets').remove(paths);
+  const { error } = await sb.from('inbox').delete().eq('id', id);
+  return !error;
+}

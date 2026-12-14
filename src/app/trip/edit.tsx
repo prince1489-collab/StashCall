@@ -17,6 +17,8 @@ import type { FlightLeg, HotelCheckout, Ticket, Trip } from '../../domain/types'
 import { deletePhoto, pickTickets } from '../../storage/photos';
 import { newId } from '../../storage/store';
 import { readProblem, readTicket } from '../../tickets/readTicket';
+import { removeEmailById } from '../../inbox/api';
+import { supabase } from '../../sync/client';
 import { findBookingRefs, keepRefs } from '../../domain/bookingRef';
 import { useReminders } from '../../reminders/Reminders';
 import { useAppData } from '../../state/AppData';
@@ -54,6 +56,8 @@ type Params = {
   text?: string;
   /** Edit one person's own flights on the current trip; "ask" lets the user pick whose. */
   person?: string;
+  /** A forwarded email this booking came from: cleared once the trip is saved. */
+  inboxId?: string;
 };
 
 function fromJson<T>(s?: string): T | undefined {
@@ -441,8 +445,15 @@ export default function EditTrip() {
       }
       return added.length > 0 ? addTickets(next, tripId, added) : next;
     });
+    clearEmail();
     await askPermission();
     router.back();
+  };
+
+  /** The forwarded email is done with once its booking is saved. */
+  const clearEmail = () => {
+    const sb = params.inboxId ? supabase() : null;
+    if (sb && params.inboxId) void removeEmailById(sb, params.inboxId).catch(() => false);
   };
 
   const save = async () => {
@@ -485,6 +496,7 @@ export default function EditTrip() {
     // The PNRs on the tickets, so check-in can fill them in. On this phone only.
     const refs = findBookingRefs(readText);
     if (refs.length > 0) await update((d) => keepRefs(d, trip.id, refs, data.meId));
+    clearEmail();
     // Ask at the moment it obviously matters: right after planning a trip.
     await askPermission();
     router.back();

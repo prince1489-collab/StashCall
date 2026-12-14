@@ -99,3 +99,21 @@ describe('inbound email function', () => {
     expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/rest/v1/inbox'))).toBe(false);
   });
 });
+
+describe('a forwarded booking, end to end', () => {
+  it('reads the flight from an HTML-only airline email', async () => {
+    const { parseTicketText } = await import('../../domain/ticketParse');
+    // Made-up booking, laid out in table cells as airline emails are.
+    const email = `<table>
+      <tr><td>PNR</td><td>ABC123</td></tr>
+      <tr><td>Flight</td><td>6E 999</td></tr>
+      <tr><td>Mumbai (BOM)</td><td>Delhi (DEL)</td></tr>
+      <tr><td>Sat, 16 Jan 2027</td><td>Sat, 16 Jan 2027</td></tr>
+      <tr><td>08:55</td><td>11:05</td></tr>
+    </table>`;
+    const lines = htmlToText(email).split('\n');
+    const d = parseTicketText(lines, new Date('2026-12-14T09:00:00Z'));
+    expect(d.flightNumber?.replace(/\s/g, '')).toBe('6E999');
+    expect(d.departure).toBe('2027-01-16T08:55');
+  });
+});
