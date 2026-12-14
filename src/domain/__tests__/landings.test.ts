@@ -38,7 +38,7 @@ describe('landing times from saved tickets', () => {
 
   it('leaves the trip alone when no ticket says when the last flight lands', () => {
     expect(fillLandings(trip, [{ flightNumber: '6E328', departure: '2026-12-09T17:45', arrival: '2026-12-09T20:05' }])).toBeUndefined();
-    expect(needsLandings(trip)).toBe(true);
+    expect(needsLandings(trip, new Date('2026-12-01T00:00:00Z'))).toBe(true);
   });
 });
 
