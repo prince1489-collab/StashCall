@@ -1,0 +1,60 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import Constants from 'expo-constants';
+
+import { forwardingAddress } from './address';
+
+/**
+ * Forwarded booking emails, kept in the household's private inbox on
+ * Supabase until someone saves or clears them (or for 30 days).
+ */
+export interface InboxEmail {
+  id: string;
+  receivedAt: string;
+  sender?: string;
+  subject?: string;
+  body: string;
+  attachments: { name: string; path: string; type: string }[];
+}
+
+const inbound = (Constants.expoConfig?.extra as { inboxAddress?: string } | undefined)?.inboxAddress;
+
+/** True once app.json names the email service's inbound address. */
+export const INBOX_SET_UP = !!inbound;
+
+/** The household's own forwarding address, made the first time it's asked for. */
+export async function householdAddress(sb: SupabaseClient, householdId: string): Promise<string | undefined> {
+  const { data, error } = await sb.rpc('inbox_code', { h: householdId });
+  if (error || typeof data !== 'string') return undefined;
+  return forwardingAddress(inbound, data);
+}
+
+/** The household's emails, newest first. */
+export async function fetchInbox(sb: SupabaseClient, householdId: string): Promise<InboxEmail[]> {
+  const { data, error } = await sb
+    .from('inbox')
+    .select('id,received_at,sender,subject,body,attachments')
+    .eq('household_id', householdId)
+    .order('received_at', { ascending: false });
+  if (error || !data) return [];
+  return data.map((r) => ({
+    id: r.id,
+    receivedAt: r.received_at,
+    sender: r.sender ?? undefined,
+    subject: r.subject ?? undefined,
+    body: r.body ?? '',
+    attachments: Array.isArray(r.attachments) ? r.attachments : [],
+  }));
+}
+
+/** Deletes an email and its attachments: once its booking is saved, or when it isn't one. */
+export async function removeEmail(sb: SupabaseClient, email: InboxEmail): Promise<boolean> {
+  if (email.attachments.length > 0) await sb.storage.from('tickets').remove(email.attachments.map((a) => a.path));
+  const { error } = await sb.from('inbox').delete().eq('id', email.id);
+  return !error;
+}
+
+/** A short-lived link to download an attachment. */
+export async function attachmentLink(sb: SupabaseClient, path: string): Promise<string | undefined> {
+  const { data } = await sb.storage.from('tickets').createSignedUrl(path, 60);
+  return data?.signedUrl;
+}
