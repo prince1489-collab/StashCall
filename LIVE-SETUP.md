@@ -76,4 +76,13 @@ the new build.
   (Settings → Home) and the hotel pin on the trip, and a pin for the airport.
 
 Checks run every five minutes while StashCall is open, and each time you
-come back to it. Open it now and then on a travel day to keep it current.
+come back to it. When it's closed, Android runs them about every fifteen
+minutes when it allows, which is less often on battery saver. If a phone
+has battery optimisation set to "Restricted" for StashCall, background
+checks may not run: set it to "Optimised" or "Unrestricted" in the app's
+battery settings.
+
+Background checks need the `expo-background-task` and `expo-task-manager`
+packages, so run `npm install` after `git pull` before building. They are
+loaded so that a problem with them can't stop the app opening (see
+`index.js`).
