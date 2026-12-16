@@ -180,6 +180,7 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
         else out.lands = shift(f.lands, destZone, arr);
       }
       if (l.terminal) out.terminal = l.terminal;
+      if (conns.length === 0 && l.arrivalTerminal) out.arrivalTerminal = l.arrivalTerminal;
       out.liveStatus = statusWord(l, late);
       out.liveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
     }
@@ -203,6 +204,7 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
         if (last && f.lands) out.lands = shift(f.lands, destZone, arr);
       }
       if (l.terminal) next.terminal = l.terminal;
+      if (last && l.arrivalTerminal) out.arrivalTerminal = l.arrivalTerminal;
       next.liveStatus = statusWord(l, late);
       next.liveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
       return next;

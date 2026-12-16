@@ -169,6 +169,8 @@ function TripDetail({ trip }: { trip: Trip }) {
   // Ride links are for the person holding this phone.
   const isMe = (person?.id ?? data.meId) === data.meId;
   const places = { home: data.home, stay: trip.stay };
+  // This phone's flights as booked, before live times move them.
+  const booked = tripFor(trip, data.meId);
   const share = () =>
     Share.share({ message: tripChecklistText(mine, data.items, data.owners, formatLocalDate) }).catch(() => {});
   const days = formatTripDays(plan, now.getFullYear());
@@ -225,12 +227,12 @@ function TripDetail({ trip }: { trip: Trip }) {
         </Text>
       ) : plan.flight ? (
         <Journey label="Getting there" f={plan.flight} lead={!outDone}>
-          {isMe && !outDone ? <JourneyRides f={plan.flight} leave={steps.find((s) => s.kind === 'leave')} home={false} places={places} dark /> : null}
+          {isMe && !outDone ? <JourneyRides f={plan.flight} leave={steps.find((s) => s.kind === 'leave')} home={false} places={places} bookedLands={booked.flight?.lands} dark /> : null}
         </Journey>
       ) : null}
       {plan.returnFlight ? (
         <Journey label="Coming home" f={plan.returnFlight} lead={!!plan.flight && outDone}>
-          {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} dark={!!plan.flight && outDone} /> : null}
+          {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} bookedLands={booked.returnFlight?.lands} dark={!!plan.flight && outDone} /> : null}
         </Journey>
       ) : null}
       {plan.flight || plan.returnFlight ? (
