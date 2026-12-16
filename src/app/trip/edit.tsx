@@ -6,7 +6,7 @@ import { DEFAULTS } from '../../domain/defaults';
 import { savedItems } from '../../domain/household';
 import { setPersonFlights, travellers, tripFor } from '../../domain/people';
 import { addTickets } from '../../domain/tickets';
-import { draftFromTicket, joinLegs, flightLeg, isReturnOf, withLookup } from '../../domain/ticketDraft';
+import { draftFromTicket, joinLegs, flightLeg, isReturnOf, withHotelCheckout, withLookup } from '../../domain/ticketDraft';
 import { lookupFlight } from '../../live/api';
 import { describeTicket, hasTripDetails, isFlightNumber, type FlightDetails, type TicketDetails } from '../../domain/ticketParse';
 import { buildTimeline, defaultFlight } from '../../domain/timeline';
@@ -203,6 +203,14 @@ export default function EditTrip() {
   /** True when what was shared was only PDFs, which aren't kept with the trip. */
   const keptNothing = useRef(false);
 
+  /**
+   * The checkout a booking proposes. For a hotel booking on a trip already
+   * planned (no new flight read with it), only the time changes: the hotel's
+   * name and settings stay, and its zone comes from the trip, not the phone.
+   */
+  const hotelCheckout = (proposed: HotelCheckout, newFlight: boolean): HotelCheckout =>
+    existing && !newFlight ? withHotelCheckout(existing, proposed.checkout, data.meId).checkout! : proposed;
+
   /** `problem` says why nothing was read, when the reader itself failed. */
   const applyTicket = (d: TicketDetails, problem?: string) => {
     if (!hasTripDetails(d)) {
@@ -246,7 +254,7 @@ export default function EditTrip() {
     }
     if (draft.checkout) {
       setHasCheckout(true);
-      setCheckout(draft.checkout);
+      setCheckout(hotelCheckout(draft.checkout, !!draft.flight));
     }
     if (draft.returnFlight) {
       fromTicket.current.returnFlight = true;
@@ -334,7 +342,7 @@ export default function EditTrip() {
     }
     if (withCheckout) {
       setHasCheckout(true);
-      setCheckout(draftFromTicket(withCheckout, deviceZone()).checkout!);
+      setCheckout(hotelCheckout(draftFromTicket(withCheckout, deviceZone()).checkout!, !!s.flight));
     }
     if (s.returnFlight) {
       fromTicket.current.returnFlight = true;
