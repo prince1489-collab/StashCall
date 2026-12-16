@@ -56,3 +56,28 @@ once the trip is saved.
   or picture attachments, in that household's inbox. Only its members can
   read it.
 - Emails are removed once imported, or after 30 days.
+
+## 6. The AI helper (optional)
+
+When StashCall's own reader finds no flight or hotel in a forwarded email,
+it can ask Claude to read it (`supabase/functions/read-booking`). Without
+this step everything else works; such emails just say "No flight or hotel
+found".
+
+1. At console.anthropic.com, sign in, add a payment method, and under
+   **Settings → Limits** set a low monthly spend limit (e.g. $10). Each
+   email it reads costs a few US cents.
+2. **API keys → Create key**, name it StashCall. Copy it (don't send it to
+   anyone, Claude included).
+3. Supabase → **Edge Functions → Secrets**: add `ANTHROPIC_API_KEY` with
+   that key.
+4. **Edge Functions → Deploy a new function → Via editor**, name it
+   `read-booking`, paste `supabase/functions/read-booking/index.ts`, and
+   **Deploy**. Leave **Verify JWT** on.
+
+Only members of a household can use it. It sees the email's text and the
+text read from its PDFs and pictures, never the files, and only after the app's own rules found
+nothing. The person still checks the trip form before anything is saved.
+Privacy policy line: "If StashCall can't read a booking email itself, its
+text is sent to Anthropic's Claude to find the flight and hotel details.
+Anthropic doesn't use it to train its models."

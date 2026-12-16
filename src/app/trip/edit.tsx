@@ -58,6 +58,8 @@ type Params = {
   person?: string;
   /** A forwarded email this booking came from: cleared once the trip is saved. */
   inboxId?: string;
+  /** "1" when StashCall's AI helper read the booking. */
+  ai?: string;
 };
 
 function fromJson<T>(s?: string): T | undefined {
@@ -251,7 +253,12 @@ export default function EditTrip() {
       setHasReturn(true);
       setReturnFlight(read(personId, 'returnFlight', draft.returnFlight));
     }
-    setReadNote(`Filled in from your ${params.inboxId ? 'email' : keptNothing.current ? 'PDF' : 'screenshot'}: ${describeTicket(d, formatLocalDate)}. Check the times before saving.`);
+    const source = params.inboxId ? 'email' : keptNothing.current ? 'PDF' : 'screenshot';
+    setReadNote(
+      params.ai === '1'
+        ? `StashCall's AI helper read your ${source}: ${describeTicket(d, formatLocalDate)}. It can make mistakes, so check every date and time against your booking before saving.`
+        : `Filled in from your ${source}: ${describeTicket(d, formatLocalDate)}. Check the times before saving.`,
+    );
   };
 
   useEffect(() => {

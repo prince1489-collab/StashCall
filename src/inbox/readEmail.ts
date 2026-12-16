@@ -8,6 +8,7 @@ import { keepTicket } from '../storage/photos';
 import { newId } from '../storage/store';
 import { pdfPages } from '../tickets/PdfPages';
 import { readPdfTicket, readTicket, type TicketReading } from '../tickets/readTicket';
+import { readWithAI } from './aiRead';
 import { attachmentLink, type InboxEmail } from './api';
 
 function downloads(): Directory {
@@ -73,6 +74,13 @@ export async function readEmail(
   if (!readings.some((r) => hasTripDetails(r.details)) && email.body.trim()) {
     const lines = email.body.split('\n').filter((l) => l.trim());
     readings.unshift({ details: parseTicketText(lines), blocks: lines.length, text: email.body });
+  }
+
+  // Still nothing: as a last try, the AI helper reads the email and its PDFs' text.
+  if (!readings.some((r) => hasTripDetails(r.details))) {
+    const text = [email.subject, ...new Set(readings.map((r) => r.text).filter(Boolean))].filter(Boolean).join('\n\n');
+    const ai = await readWithAI(sb, text);
+    if (ai) readings.unshift(ai);
   }
   return { readings, tickets, missing };
 }

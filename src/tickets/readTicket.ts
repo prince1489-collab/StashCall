@@ -25,6 +25,8 @@ export interface TicketReading {
   text?: string;
   /** Read from a PDF's own text rather than a picture. */
   pdf?: boolean;
+  /** Read by the AI helper, after StashCall's own rules found nothing. */
+  ai?: boolean;
 }
 
 /**
