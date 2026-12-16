@@ -11,8 +11,8 @@ interface Airline {
 /** Airlines we know, by flight-number code. Others: 24 hours, no link. */
 const AIRLINES: Record<string, Airline> = {
   '6E': { name: 'IndiGo', hours: 48, url: 'https://www.goindigo.in/web-check-in.html' },
-  QP: { name: 'Akasa Air', hours: 48, url: 'https://www.akasaair.com' },
-  AI: { name: 'Air India', hours: 48, url: 'https://www.airindia.com' },
+  QP: { name: 'Akasa Air', hours: 48, url: 'https://www.akasaair.com/check-in/web-check-in' },
+  AI: { name: 'Air India', hours: 48, url: 'https://www.airindia.com/in/en/manage/web-checkin.html' },
   IX: { name: 'Air India Express', hours: 48, url: 'https://www.airindiaexpress.com' },
   SG: { name: 'SpiceJet', hours: 48, url: 'https://www.spicejet.com' },
   BA: { name: 'British Airways', hours: 24, url: 'https://www.britishairways.com' },
