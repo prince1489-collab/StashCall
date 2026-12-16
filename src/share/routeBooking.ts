@@ -51,7 +51,9 @@ export async function routeBooking(
   inboxId?: string,
 ): Promise<RouteResult> {
   const { data, currentTrip, update, viewTrip } = ctx;
-  const from = inboxId ? { inboxId } : {};
+  // Read by the AI helper: the trip form says so, so the person checks it closely.
+  const byAI = readings.some((r) => r.ai && hasTripDetails(r.details));
+  const from = { ...(inboxId && { inboxId }), ...(byAI && { ai: '1' }) };
   // Read them all: the trip form sorts several bookings into the way there
   // and the way home. The first one with a flight or stay decides where they go.
   const all = readings.map((r) => r.details).filter(hasTripDetails);
