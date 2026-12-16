@@ -9,7 +9,8 @@
 // in the link is what keeps strangers out. The household is found from the
 // code in the address, such as abc123+k7m2p9qrst@inbound.postmarkapp.com.
 //
-// Emails older than 30 days are removed, with their attachments.
+// Emails older than 30 days are removed, with their attachments: whenever
+// an email arrives, and by a daily clean-up call with ?prune=1.
 
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -303,7 +304,19 @@ export async function handle(req: Request): Promise<Response> {
   const service = env.get('SUPABASE_SERVICE_ROLE_KEY');
   if (!secret || !url || !service) return json({ error: 'not set up' }, 503);
   if (req.method !== 'POST') return json({ error: 'post only' }, 405);
-  if (!sameSecret(new URL(req.url).searchParams.get('key') ?? '', secret)) return json({ error: 'wrong key' }, 401);
+  const params = new URL(req.url).searchParams;
+  if (!sameSecret(params.get('key') ?? '', secret)) return json({ error: 'wrong key' }, 401);
+
+  const auth = { apikey: service, Authorization: `Bearer ${service}` };
+  const rest = (path: string, init: RequestInit = {}) =>
+    fetch(`${url}/rest/v1/${path}`, { ...init, headers: { ...auth, 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
+
+  // The daily clean-up (EMAIL-SETUP.md step 7) calls with ?prune=1 and no
+  // email, so old emails go after 30 days even if no new one arrives.
+  if (params.get('prune') === '1') {
+    await prune(rest, url, auth);
+    return json({ pruned: true });
+  }
 
   let mail: Mail;
   try {
@@ -313,10 +326,6 @@ export async function handle(req: Request): Promise<Response> {
   }
   // Answer 200 when there's nothing to file, so the email service doesn't keep retrying.
   if (!mail.code) return json({ stored: false, reason: 'no household code' });
-
-  const auth = { apikey: service, Authorization: `Bearer ${service}` };
-  const rest = (path: string, init: RequestInit = {}) =>
-    fetch(`${url}/rest/v1/${path}`, { ...init, headers: { ...auth, 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
 
   const found = await rest(`households?inbox_code=eq.${mail.code}&select=id`);
   if (!found.ok) return json({ error: `database said ${found.status}` }, 502);
