@@ -117,3 +117,15 @@ describe('a forwarded booking, end to end', () => {
     expect(d.departure).toBe('2027-01-16T08:55');
   });
 });
+
+describe('label rows over value rows in email tables', () => {
+  it('puts each value next to its label', () => {
+    const html = `<table><tr><th>Flight</th><th>Boarding</th><th>Departs</th></tr><tr><td>6E 999</td><td>06:15</td><td>07:00</td></tr></table>`;
+    expect(htmlToText(html).split('\n')).toEqual(['Flight 6E 999', 'Boarding 06:15', 'Departs 07:00']);
+  });
+
+  it('leaves a table with a row per flight alone', () => {
+    const html = `<table><tr><td>Flight</td><td>Departs</td></tr><tr><td>6E 1</td><td>07:00</td></tr><tr><td>6E 2</td><td>12:00</td></tr></table>`;
+    expect(htmlToText(html).split('\n')).toEqual(['Flight', 'Departs', '6E 1', '07:00', '6E 2', '12:00']);
+  });
+});
