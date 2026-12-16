@@ -7,6 +7,7 @@ import { isGoing } from '../domain/people';
 import { prepTasks, shortDate } from '../domain/prep';
 import { withTraffic } from '../domain/traffic';
 import { upcomingTrips } from '../domain/trips';
+import { addMinutes, instantToZoned, zonedToInstant } from '../domain/time';
 import type { AppData } from '../storage/store';
 import type { PrepPrefs, PrepTask } from '../domain/prep';
 import type { Item, Person, PrepKind, StepKind, TimelineStep, Trip } from '../domain/types';
@@ -18,13 +19,18 @@ export interface PlannedReminder {
   title: string;
   body: string;
   kind: StepKind | PrepKind | 'checkin';
-  /** Time-critical reminders use the strongest delivery Android allows. */
+  /**
+   * Time-critical reminders (wake up, leave, next flight) ring like an alarm.
+   * The rest arrive as an ordinary notification, so the phone isn't ringing all day.
+   */
   critical: boolean;
   tripId: string;
   /** Whether the reminder lists items, so it gets a "Done" button. */
   hasItems: boolean;
   /** A page a tap opens, like the airline's check-in. */
   url?: string;
+  /** The step whose items "Done" ticks off, when not this reminder's own. */
+  doneKind?: StepKind;
   /** For a check-in: its first flight, which names StashCall's check-in screen for it. */
   flight?: string;
 }
@@ -35,7 +41,9 @@ export function planCheckInReminders(trip: Trip, now: Date, meId?: string): Plan
   const steps = buildTimeline(trip);
   // Matched by flight, not time: two airlines' check-ins can open at once.
   const done = steps.filter((s) => s.kind === 'checkin' && stepDone(trip, meId, s, steps)).map(stepFlight);
+  const zone = (trip.flight ?? trip.returnFlight)?.timeZone ?? 'UTC';
   return checkIns(trip)
+    .map((c) => ({ ...c, at: outsideQuietHours(c.at, zone, firstLeave(steps, c.home)) }))
     .filter((c) => c.at.getTime() > now.getTime() && !done.includes(c.flightNumbers[0]))
     .map((c) => ({
       id: `${trip.id}:checkin:${c.flightNumbers[0]}`,
@@ -50,6 +58,35 @@ export function planCheckInReminders(trip: Trip, now: Date, meId?: string): Plan
       hasItems: false,
       ...(c.url && { url: c.url, flight: c.flightNumbers[0] }),
     }));
+}
+
+/** No nudges for check-in between these local hours: it can wait until morning. */
+export const QUIET_FROM = '22:00';
+export const QUIET_UNTIL = '07:00';
+
+/** When the journey's leave-home (or leave-the-hotel) alarm goes. */
+function firstLeave(steps: TimelineStep[], home: boolean): Date | undefined {
+  return steps.find((s) => s.kind === (home ? 'returnLeave' : 'leave'))?.at;
+}
+
+/**
+ * Moves a time that falls in the night to 07:00 local, so a check-in that
+ * opens at 02:30 is a morning nudge, not a 02:30 one. Kept at night when the
+ * morning would be too late: less than 3 hours before leaving.
+ */
+export function outsideQuietHours(at: Date, timeZone: string, before?: Date): Date {
+  const local = instantToZoned(at, timeZone);
+  const time = local.slice(11, 16);
+  if (time >= QUIET_UNTIL && time < QUIET_FROM) return at;
+  const day = time >= QUIET_FROM ? nextDay(local.slice(0, 10)) : local.slice(0, 10);
+  const morning = zonedToInstant(`${day}T${QUIET_UNTIL}`, timeZone);
+  if (before && morning.getTime() > addMinutes(before, -180).getTime()) return at;
+  return morning;
+}
+
+function nextDay(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
 /** Joins item names for a notification: "Passports, Glasses and Phone charger". */
@@ -179,6 +216,9 @@ export function planPrepReminders(trip: Trip, prefs: PrepPrefs, now: Date): Plan
     );
 }
 
+/** The moments that ring like an alarm: missing them means missing the flight. */
+const CRITICAL: StepKind[] = ['wake', 'leave', 'returnWake', 'returnLeave', 'connection', 'returnConnection'];
+
 /** Every future reminder for a trip, in time order. */
 export function planReminders(trip: Trip, items: Item[], now: Date, people: Person[] = [], meId?: string): PlannedReminder[] {
   // Someone else's item is named with its owner: "Inhaler (Aarav)".
@@ -200,13 +240,42 @@ export function planReminders(trip: Trip, items: Item[], now: Date, people: Pers
         at: s.remindAt ?? s.at,
         ...text,
         kind: s.kind,
-        critical: ['wake', 'leave', 'returnWake', 'returnLeave'].includes(s.kind),
+        critical: CRITICAL.includes(s.kind),
         tripId: trip.id,
         hasItems: names.length > 0,
       };
     })
     .filter((r): r is PlannedReminder => r !== null);
-  return timeline;
+  return foldLastCheck(timeline);
+}
+
+/** A last check this close to leaving goes into the leave alarm. */
+const FOLD_MINUTES = 15;
+
+/**
+ * "Last check before you leave" and "Time to leave" used to ring 10 minutes
+ * apart. Now one alarm at leave time names the items to check, and its
+ * "Done" ticks them off. The same for the room check before leaving the hotel.
+ */
+export function foldLastCheck(reminders: PlannedReminder[]): PlannedReminder[] {
+  const pairs: [StepKind, StepKind][] = [
+    ['leaveCheck', 'leave'],
+    ['returnLeaveCheck', 'returnLeave'],
+  ];
+  let out = reminders;
+  for (const [checkKind, leaveKind] of pairs) {
+    const check = out.find((r) => r.kind === checkKind);
+    const leave = out.find((r) => r.kind === leaveKind);
+    if (!check || !leave || leave.at.getTime() - check.at.getTime() > FOLD_MINUTES * 60000) continue;
+    const merged: PlannedReminder = {
+      ...leave,
+      body: check.hasItems ? `${leave.body} ${check.body}` : leave.body,
+      // "Done" ticks the last-check items, which is what the button means here.
+      ...(check.hasItems && { doneKind: checkKind, hasItems: true }),
+    };
+    out = out.filter((r) => r !== check).map((r) => (r === leave ? merged : r));
+  }
+  return out;
 }
 
 /**

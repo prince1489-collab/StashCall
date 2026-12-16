@@ -7,6 +7,8 @@ import type { PlannedReminder } from './plan';
 // alarm-style reminders need a new channel id.
 const CHANNEL = 'travel-alarms';
 const OLD_CHANNEL = 'travel-reminders';
+/** Packing, check-in, room sweep and "Before you go": a normal notification, not an alarm. */
+const GENTLE_CHANNEL = 'trip-reminders';
 /** Family updates ("Bajrang has landed"): a normal notification, not an alarm. */
 const FAMILY_CHANNEL = 'family-updates';
 /** Bundled via the expo-notifications plugin in app.json (assets/sounds). */
@@ -47,9 +49,14 @@ export function configureNotifications(): void {
       description: 'When someone on your trip leaves, gets to the airport or lands',
       importance: Notifications.AndroidImportance.HIGH,
     }).catch(() => {});
+    Notifications.setNotificationChannelAsync(GENTLE_CHANNEL, {
+      name: 'Trip reminders',
+      description: 'Packing, check-in, room sweep and before-you-go reminders',
+      importance: Notifications.AndroidImportance.HIGH,
+    }).catch(() => {});
     Notifications.setNotificationChannelAsync(CHANNEL, {
       name: 'Travel alarms',
-      description: 'Packing, wake-up, leave-home and room-sweep reminders',
+      description: 'Wake-up, leave and next-flight alarms',
       importance: Notifications.AndroidImportance.MAX,
       sound: ALARM_SOUND,
       // Play on the alarm volume, so a phone on silent still rings.
@@ -144,17 +151,21 @@ export async function syncReminders(plan: PlannedReminder[], tripIds: string[]):
       content: {
         title: r.title,
         body: r.body,
-        sound: ALARM_SOUND,
-        priority: Notifications.AndroidNotificationPriority.MAX,
-        // Stays until "Done", "In 15 min" or a tap, like an alarm.
-        sticky: true,
-        data: { kind: r.kind, tripId: r.tripId, ...(r.url && { url: r.url }), ...(r.flight && { flight: r.flight }) },
+        ...tone(r.critical),
+        data: {
+          kind: r.kind,
+          tripId: r.tripId,
+          critical: r.critical,
+          ...(r.doneKind && { doneKind: r.doneKind }),
+          ...(r.url && { url: r.url }),
+          ...(r.flight && { flight: r.flight }),
+        },
         categoryIdentifier: r.hasItems ? CATEGORY_ITEMS : CATEGORY_PLAIN,
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: r.at,
-        channelId: CHANNEL,
+        channelId: r.critical ? CHANNEL : GENTLE_CHANNEL,
         delivery: r.critical ? 'alarmClock' : 'bestEffort',
       },
     });
@@ -163,23 +174,33 @@ export async function syncReminders(plan: PlannedReminder[], tripIds: string[]):
   return scheduled;
 }
 
+/**
+ * Alarms ring at alarm volume and stay until "Done", "In 15 min" or a tap.
+ * Everything else uses the phone's normal sound and can be swiped away.
+ */
+function tone(critical: boolean): Pick<Notifications.NotificationContentInput, 'sound' | 'priority' | 'sticky'> {
+  return critical
+    ? { sound: ALARM_SOUND, priority: Notifications.AndroidNotificationPriority.MAX, sticky: true }
+    : { sound: 'default', priority: Notifications.AndroidNotificationPriority.HIGH, sticky: false };
+}
+
 /** Shows the same reminder again in SNOOZE_MINUTES. Survives syncReminders. */
 export async function snoozeReminder(content: Notifications.NotificationContent, key: string): Promise<void> {
+  // Reminders from before this update carry no flag: they were all alarms.
+  const critical = (content.data as { critical?: unknown } | undefined)?.critical !== false;
   await Notifications.scheduleNotificationAsync({
     identifier: `${SNOOZE_PREFIX}${key}`,
     content: {
       title: content.title ?? 'StashCall',
       body: content.body ?? '',
-      sound: ALARM_SOUND,
-      priority: Notifications.AndroidNotificationPriority.MAX,
-      sticky: true,
+      ...tone(critical),
       data: content.data,
       categoryIdentifier: content.categoryIdentifier ?? undefined,
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
       seconds: SNOOZE_MINUTES * 60,
-      channelId: CHANNEL,
+      channelId: critical ? CHANNEL : GENTLE_CHANNEL,
     },
   });
 }
