@@ -1,8 +1,9 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import type { ReactNode } from 'react';
 
+import { PRIVACY_URL, SUPPORT_URL } from '../config';
 import { sendFeedback } from '../feedback/sendFeedback';
 import { useAppData } from '../state/AppData';
 import { useInbox } from '../inbox/InboxProvider';
@@ -138,6 +139,11 @@ export default function Settings() {
         <Nav onPress={sendFeedback}>
           Send feedback
         </Nav>
+      </Section>
+
+      <Section title="Help and privacy">
+        <Nav onPress={() => void Linking.openURL(SUPPORT_URL)}>Help and support</Nav>
+        <Nav onPress={() => void Linking.openURL(PRIVACY_URL)}>Privacy policy</Nav>
       </Section>
 
       <Text style={styles.version}>StashCall {Constants.expoConfig?.version ?? ''} · tester build</Text>
