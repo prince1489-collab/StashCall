@@ -1,5 +1,5 @@
 import { AIRPORTS } from './airports';
-import { addMinutes, timeLabel } from './time';
+import { addMinutes, timeLabel, zonedToInstant } from './time';
 import { EXIT_MINUTES } from './timeline';
 import { mapsLink } from './places';
 import type { Place } from './places';
@@ -120,6 +120,67 @@ export function rideFrom(f: FlightLeg, pickup: { day: string; time: string }, to
     flight: last ? last.flightNumber : f.flightNumber,
     flightTime: f.lands.slice(11, 16),
   };
+}
+
+/** Who's collecting you, told what they need: when, and where to wait. */
+export interface PickupUpdate {
+  /** The flight that lands, e.g. "6E7415". */
+  flight?: string;
+  /** "Pantnagar airport (PGH), Terminal 1". */
+  where: string;
+  /** Landing time, local to the airport: "12:55". */
+  lands: string;
+  /** When to be there: "13:25". */
+  pickup: string;
+  /** Minutes late, from live status. */
+  late?: number;
+  landed: boolean;
+}
+
+/**
+ * The arrival side of a journey as a pickup update: lands, terminal and
+ * pickup time, with the live delay and arrival terminal when known.
+ * `f` is the live plan; `scheduledLands` the landing time as booked.
+ * Undefined when there's no landing time to tell.
+ */
+export function pickupUpdate(f: FlightLeg, now: Date, scheduledLands?: string): PickupUpdate | undefined {
+  if (!f.lands) return undefined;
+  const tz = (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone;
+  const lands = zonedToInstant(f.lands, tz);
+  const last = f.connections?.length ? f.connections[f.connections.length - 1] : undefined;
+  // Late against the landing time on the ticket, not the departure delay.
+  const late = scheduledLands ? Math.round((lands.getTime() - zonedToInstant(scheduledLands, tz).getTime()) / 60000) : 0;
+  const status = last ? last.liveStatus : f.liveStatus;
+  return {
+    flight: last ? last.flightNumber : f.flightNumber,
+    where: airportLabel(f.destination, f.arrivalTerminal),
+    lands: timeLabel(lands, tz),
+    pickup: timeLabel(addMinutes(lands, EXIT_MINUTES), tz),
+    ...(late >= 5 && { late }),
+    landed: status === 'Landed' || now.getTime() >= lands.getTime(),
+  };
+}
+
+/** "Hi, my flight 6E7415 lands at Pantnagar airport (PGH) at 12:55, 25 min late. Please pick me up at about 13:25." */
+export function pickupText(u: PickupUpdate): string {
+  const late = u.late ? `, ${u.late >= 60 ? `${Math.floor(u.late / 60)} h${u.late % 60 ? ` ${u.late % 60} min` : ''}` : `${u.late} min`} late` : '';
+  const flight = u.flight ? `my flight ${u.flight}` : 'my flight';
+  if (u.landed) return `Hi, I've landed at ${u.where}. I'll be out in about ${EXIT_MINUTES} min, around ${u.pickup}.`;
+  return `Hi, ${flight} lands at ${u.where} at ${u.lands}${late}. Please pick me up at about ${u.pickup}.`;
+}
+
+/** Android's and iPhone's messages app with the text written, for someone not on WhatsApp. */
+export const smsUrl = (text: string, ios = false) => `sms:${ios ? '&' : '?'}body=${encodeURIComponent(text)}`;
+
+/**
+ * Whether the pickup update is worth showing: from the morning of travel
+ * (12 hours before landing) until an hour after.
+ */
+export function pickupDue(f: FlightLeg, now: Date): boolean {
+  if (!f.lands) return false;
+  const tz = (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone;
+  const lands = zonedToInstant(f.lands, tz).getTime();
+  return now.getTime() >= lands - 12 * 3600_000 && now.getTime() <= lands + 3600_000;
 }
 
 /**

@@ -1,14 +1,15 @@
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AIRPORTS } from '../domain/airports';
 import { terminalPin } from '../domain/airportPins';
-import { driverMessage, rideFrom, rideTo, uberUrl, whatsappUrl } from '../domain/rides';
+import { driverMessage, pickupDue, pickupText, pickupUpdate, rideFrom, rideTo, smsUrl, uberUrl, whatsappUrl } from '../domain/rides';
 import type { Places, Ride } from '../domain/rides';
 import type { Place } from '../domain/places';
 import { addMinutes, timeLabel, zonedToInstant } from '../domain/time';
 import { EXIT_MINUTES } from '../domain/timeline';
 import type { FlightLeg, TimelineStep } from '../domain/types';
 import { useAppData } from '../state/AppData';
+import { useNow } from '../hooks/useNow';
 import { colors, fonts, space } from './theme';
 
 /**
@@ -85,7 +86,38 @@ const styles = StyleSheet.create({
   onNavy: { color: '#fff' },
   onNavyMuted: { color: colors.onAccentMuted },
   hint: { fontSize: 13, color: colors.muted, marginTop: space.m },
+  tellText: { fontSize: 13, color: colors.muted, marginTop: 2 },
 });
+
+/**
+ * On the travel day: "Tell whoever's collecting you", with the landing time,
+ * terminal and pickup time as they stand now, live delays included. Opens
+ * WhatsApp or Messages with it written; the person picks who and presses Send.
+ */
+function TellPickup({ f, bookedLands, dark }: { f: FlightLeg; bookedLands?: string; dark: boolean }) {
+  const now = useNow();
+  if (!pickupDue(f, now)) return null;
+  const u = pickupUpdate(f, now, bookedLands);
+  if (!u) return null;
+  const text = pickupText(u);
+  const open = (url: string) => Linking.openURL(url).catch(() => {});
+  return (
+    <View style={[styles.row, dark && styles.rowDark]}>
+      <View style={styles.what}>
+        <Text style={[styles.label, dark && styles.onNavy]}>Tell whoever's collecting you</Text>
+        <Text style={[styles.tellText, dark && styles.onNavyMuted]}>
+          {u.landed ? `Landed · out about ${u.pickup}` : `Lands ${u.lands}${u.late ? `, ${u.late} min late` : ''} · pickup ${u.pickup}`}
+        </Text>
+      </View>
+      <Pressable style={[styles.button, dark && styles.buttonDark]} onPress={() => open(whatsappUrl(text))} accessibilityRole="link" accessibilityLabel="Send your pickup time on WhatsApp">
+        <Text style={[styles.buttonText, dark && styles.onNavy]}>WhatsApp</Text>
+      </Pressable>
+      <Pressable style={[styles.button, dark && styles.buttonDark]} onPress={() => open(smsUrl(text, Platform.OS === 'ios'))} accessibilityRole="link" accessibilityLabel="Send your pickup time as a text">
+        <Text style={[styles.buttonText, dark && styles.onNavy]}>Text</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 /** Both rides for a journey: to the departure airport, and on from where it lands. */
 export function JourneyRides({
@@ -93,12 +125,15 @@ export function JourneyRides({
   leave,
   home,
   places = {},
+  bookedLands,
   dark = false,
 }: {
   f: FlightLeg;
   leave?: TimelineStep;
   home: boolean;
   places?: Places;
+  /** The landing time as booked, to tell how late the live one is. */
+  bookedLands?: string;
   dark?: boolean;
 }) {
   // Going: home to the airport, then on to the hotel. Coming home: the other way round.
@@ -130,6 +165,7 @@ export function JourneyRides({
       ) : (
         <Text style={[styles.hint, dark && styles.onNavyMuted]}>Add when you land (Edit) to plan the ride from the airport.</Text>
       )}
+      <TellPickup f={f} bookedLands={bookedLands} dark={dark} />
     </View>
   );
 }

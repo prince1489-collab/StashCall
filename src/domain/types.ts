@@ -105,6 +105,8 @@ export interface FlightLeg {
   traffic?: { minutes: number; at: string };
   /** The ride on after landing, checked with live traffic: for showing only. */
   onwardTraffic?: { minutes: number; at: string };
+  /** Shown only, never saved: the terminal the journey's last flight lands at, from live status. */
+  arrivalTerminal?: string;
 }
 
 /** A connecting flight: Delhi → Pantnagar after Udaipur → Delhi. */
