@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Directory, File, Paths } from 'expo-file-system';
 
+import { detailsFromBookings } from '../domain/reservations';
 import { hasTripDetails, parseTicketText } from '../domain/ticketParse';
 import type { Ticket } from '../domain/types';
 import { keepTicket } from '../storage/photos';
@@ -28,7 +29,8 @@ async function download(sb: SupabaseClient, path: string, name: string): Promise
 }
 
 /**
- * Reads a forwarded email the way a shared ticket is read: its PDF and
+ * Reads a forwarded email: the booking the sender marked up for mail apps
+ * if there is one, else the way a shared ticket is read: its PDF and
  * picture attachments first, kept with the trip as pictures, then the
  * email's own words if the attachments had no flight or stay in them.
  */
@@ -40,6 +42,9 @@ export async function readEmail(
   const tickets: Ticket[] = [];
   // Attachments that couldn't be fetched: the email must stay for another try.
   let missing = 0;
+  // The sender's own marked-up booking, when there is one, beats reading text.
+  const marked = detailsFromBookings(email.bookings);
+  if (marked) readings.push({ details: marked, blocks: email.bookings.length, text: email.body });
   const keep = (uri: string) => tickets.push({ id: newId(), uri, addedAt: new Date().toISOString() });
 
   for (const a of email.attachments) {
@@ -48,13 +53,15 @@ export async function readEmail(
       missing++;
       continue;
     }
+    // Attachments are always kept as pictures for the gate; they're only
+    // read when the email had no marked-up booking.
     if (a.type === 'application/pdf') {
-      readings.push(await readPdfTicket(file.uri));
+      if (!marked) readings.push(await readPdfTicket(file.uri));
       for (const uri of await pdfPages(file.uri)) keep(uri);
     } else {
       const uri = await keepTicket(file.uri);
       keep(uri);
-      readings.push(await readTicket(uri));
+      if (!marked) readings.push(await readTicket(uri));
     }
     try {
       file.delete();

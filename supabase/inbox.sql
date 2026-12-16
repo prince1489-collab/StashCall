@@ -19,6 +19,8 @@ create table if not exists public.inbox (
   -- [{ name, path, type }]: files in the tickets bucket, under the household's folder.
   attachments jsonb not null default '[]'::jsonb
 );
+-- Bookings the sender marked up for mail apps (schema.org), read by the function.
+alter table public.inbox add column if not exists bookings jsonb;
 create index if not exists inbox_by_household on public.inbox (household_id, received_at);
 
 alter table public.inbox enable row level security;

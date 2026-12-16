@@ -574,19 +574,80 @@ function toLines(pieces: Piece[]): string[] {
     else rows.push([p]);
   }
   rows.sort((a, b) => b[0].y - a[0].y);
-  return rows
-    .map((row) => {
-      row.sort((a, b) => a.x - b.x);
-      let line = '';
-      let end = -Infinity;
-      for (const p of row) {
-        const gap = p.x - end;
-        // A gap wider than a fifth of the letter size is a space.
-        if (line && !line.endsWith(' ') && !p.text.startsWith(' ') && gap > p.size * 0.2) line += ' ';
-        line += p.text;
-        end = Math.max(end, p.end);
-      }
-      return line.replace(/\s+/g, ' ').trim();
-    })
-    .filter(Boolean);
+  for (const row of rows) row.sort((a, b) => a.x - b.x);
+  const lines: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const paired = i + 1 < rows.length ? pairColumns(rows[i], rows[i + 1], rows[i + 2]) : undefined;
+    if (paired) {
+      lines.push(...paired);
+      i++;
+    } else {
+      lines.push(rowText(rows[i]));
+    }
+  }
+  return lines.filter(Boolean);
+}
+
+function rowText(row: Piece[]): string {
+  let line = '';
+  let end = -Infinity;
+  for (const p of row) {
+    const gap = p.x - end;
+    // A gap wider than a fifth of the letter size is a space.
+    if (line && !line.endsWith(' ') && !p.text.startsWith(' ') && gap > p.size * 0.2) line += ' ';
+    line += p.text;
+    end = Math.max(end, p.end);
+  }
+  return line.replace(/\s+/g, ' ').trim();
+}
+
+/** A row split where the gap is wider than one and a half letters: table cells. */
+function cells(row: Piece[]): { x: number; end: number; text: string }[] {
+  const out: { x: number; end: number; pieces: Piece[] }[] = [];
+  for (const p of row) {
+    const last = out[out.length - 1];
+    if (last && p.x - last.end <= p.size * 1.5) {
+      last.pieces.push(p);
+      last.end = Math.max(last.end, p.end);
+    } else out.push({ x: p.x, end: p.end, pieces: [p] });
+  }
+  return out.map((c) => ({ x: c.x, end: c.end, text: rowText(c.pieces) })).filter((c) => c.text);
+}
+
+/**
+ * A row of labels with their values in the row under it, as boarding passes
+ * print them ("Flight  Gate  Seat  Boarding Time" over "QP1111  --  11D  06:15"):
+ * one "label value" line per column, so each value sits next to its label
+ * the way it does in an email table. Undefined when the rows aren't that.
+ */
+function pairColumns(top: Piece[], below: Piece[], next?: Piece[]): string[] | undefined {
+  const labels = cells(top);
+  const values = cells(below);
+  if (labels.length < 3 || values.length < 2) return undefined;
+  // A table with a row per flight stays a table: the reader takes it by column.
+  if (next) {
+    const more = cells(next);
+    if (more.length >= values.length - 1 && more.some((c) => /\d/.test(c.text)) && below[0].y - next[0].y <= Math.max(top[0].size, below[0].size) * 3)
+      return undefined;
+  }
+  const size = Math.max(top[0].size, below[0].size);
+  if (top[0].y - below[0].y > size * 3) return undefined;
+  // Labels are words; the row under them holds the figures.
+  if (labels.some((l) => /\d/.test(l.text) || l.text.length > 24)) return undefined;
+  if (!values.some((v) => /\d/.test(v.text))) return undefined;
+  const owner = (v: { x: number; end: number }) => {
+    const mid = (v.x + v.end) / 2;
+    let best = 0;
+    labels.forEach((l, k) => {
+      const d = Math.abs((l.x + l.end) / 2 - mid);
+      if (d < Math.abs((labels[best].x + labels[best].end) / 2 - mid)) best = k;
+      void d;
+    });
+    return best;
+  };
+  const byLabel: string[][] = labels.map(() => []);
+  for (const v of values) byLabel[owner(v)].push(v.text);
+  // Every value must sit under some label column, roughly: left edges line up.
+  if (values.some((v) => Math.min(...labels.map((l) => Math.abs(l.x - v.x))) > size * 6)) return undefined;
+  return labels.map((l, k) => [l.text, ...byLabel[k]].join(' '));
 }

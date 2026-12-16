@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
 
 import { forwardingAddress } from './address';
+import type { Booking } from '../domain/reservations';
 
 /**
  * Forwarded booking emails, kept in the household's private inbox on
@@ -14,6 +15,8 @@ export interface InboxEmail {
   subject?: string;
   body: string;
   attachments: { name: string; path: string; type: string }[];
+  /** Bookings the sender marked up for mail apps, read on the server. */
+  bookings: Booking[];
 }
 
 const inbound = (Constants.expoConfig?.extra as { inboxAddress?: string } | undefined)?.inboxAddress;
@@ -40,7 +43,7 @@ export const expired = (receivedAt: string, now = new Date()) => now.getTime() -
 export async function fetchInbox(sb: SupabaseClient, householdId: string, now = new Date()): Promise<InboxEmail[]> {
   const { data, error } = await sb
     .from('inbox')
-    .select('id,received_at,sender,subject,body,attachments')
+    .select('*')
     .eq('household_id', householdId)
     .order('received_at', { ascending: false });
   if (error || !data) return [];
@@ -51,6 +54,7 @@ export async function fetchInbox(sb: SupabaseClient, householdId: string, now = 
     subject: r.subject ?? undefined,
     body: r.body ?? '',
     attachments: Array.isArray(r.attachments) ? r.attachments : [],
+    bookings: Array.isArray(r.bookings) ? r.bookings : [],
   }));
   const old = emails.filter((e) => expired(e.receivedAt, now));
   for (const e of old) await removeEmail(sb, e).catch(() => false);
