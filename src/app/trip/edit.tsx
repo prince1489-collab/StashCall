@@ -246,7 +246,9 @@ export default function EditTrip() {
     }
     if (draft.checkout) {
       setHasCheckout(true);
-      setCheckout(draft.checkout);
+      // A trip that already has a hotel keeps its place and settings; only the time changes.
+      const time = draft.checkout.checkout;
+      setCheckout((c) => (existing?.checkout ? { ...c, checkout: time } : draft.checkout!));
     }
     if (draft.returnFlight) {
       fromTicket.current.returnFlight = true;

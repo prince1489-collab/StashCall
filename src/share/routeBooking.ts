@@ -75,6 +75,16 @@ export async function routeBooking(
   // with that trip, rather than starting a new one.
   const hotelOnly = all.length > 0 && all.every((d) => d.checkout && !d.departure);
   const hotelTrip = hotelOnly ? hotelTripFor(data.trips, details, data.meId) : undefined;
+  if (hotelTrip && byAI) {
+    // Read by the AI helper: open that trip's form with the new checkout,
+    // so the person checks it before anything changes.
+    viewTrip(hotelTrip.id);
+    router.push({
+      pathname: '/trip/edit',
+      params: { tickets: JSON.stringify(tickets), details: detailsParam, ...(text && { text }), ...from },
+    });
+    return 'opened';
+  }
   if (hotelTrip) {
     const checkout = details.checkout!;
     const had = hotelTrip.checkout?.checkout;
