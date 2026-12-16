@@ -54,7 +54,7 @@ export function LiveWatcher() {
       }
     };
     const bg = backgroundTask();
-    bg?.setForeground(run);
+    bg?.setForeground({ run, apply: (patch) => update(patch) });
     // A little after start-up, so opening the app never waits on it.
     const later = setTimeout(() => {
       bg?.registerWatchTask().catch(() => {});
