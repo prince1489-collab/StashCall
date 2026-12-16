@@ -89,3 +89,26 @@ describe('quiet hours for check-in', () => {
     expect(c.critical).toBe(false);
   });
 });
+
+describe('review fixes', () => {
+  it('keeps the last-check items in the leave alarm after the check time passes', () => {
+    // Leave 06:00 London, last check 05:50; now 05:55.
+    const r = planReminders(trip, items, new Date('2026-11-27T05:55:00Z'));
+    const leave = r.find((x) => x.kind === 'leave')!;
+    expect(leave.body).toContain('Check you have: Passports');
+    expect(leave.doneKind).toBe('leaveCheck');
+  });
+
+  it("uses the flight home's own zone for its quiet hours", () => {
+    const t: Trip = {
+      ...trip,
+      flight: { ...defaultFlight('2026-12-06T12:00', 'Europe/London', true), flightNumber: 'BA100' },
+      checkout: undefined,
+      // 02:00 in Delhi is 20:30 UTC the night before, not night in London.
+      returnFlight: { ...defaultFlight('2026-12-20T02:00', 'Asia/Kolkata', true), flightNumber: 'BA200' },
+    };
+    const home = planCheckInReminders(t, new Date('2026-12-01T00:00:00Z')).find((c) => c.flight === 'BA200' || c.title.includes('BA200'))!;
+    // BA opens 24 h before: 02:00 IST on the 19th, moved to 07:00 IST.
+    expect(home.at.toISOString()).toBe('2026-12-19T01:30:00.000Z');
+  });
+});

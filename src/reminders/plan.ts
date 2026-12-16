@@ -41,9 +41,10 @@ export function planCheckInReminders(trip: Trip, now: Date, meId?: string): Plan
   const steps = buildTimeline(trip);
   // Matched by flight, not time: two airlines' check-ins can open at once.
   const done = steps.filter((s) => s.kind === 'checkin' && stepDone(trip, meId, s, steps)).map(stepFlight);
-  const zone = (trip.flight ?? trip.returnFlight)?.timeZone ?? 'UTC';
+  // Each journey's own zone: the flight home may leave from another one.
+  const zoneOf = (home: boolean) => ((home ? trip.returnFlight : trip.flight) ?? trip.flight ?? trip.returnFlight)?.timeZone ?? 'UTC';
   return checkIns(trip)
-    .map((c) => ({ ...c, at: outsideQuietHours(c.at, zone, firstLeave(steps, c.home)) }))
+    .map((c) => ({ ...c, at: outsideQuietHours(c.at, zoneOf(c.home), firstLeave(steps, c.home)) }))
     .filter((c) => c.at.getTime() > now.getTime() && !done.includes(c.flightNumbers[0]))
     .map((c) => ({
       id: `${trip.id}:checkin:${c.flightNumbers[0]}`,
@@ -229,7 +230,9 @@ export function planReminders(trip: Trip, items: Item[], now: Date, people: Pers
   const steps = buildTimeline(trip);
   const timeline = steps
     // A step ticked off already needs no reminder.
-    .filter((s) => s.notify && (s.remindAt ?? s.at).getTime() > now.getTime() && !stepDone(trip, meId, s, steps))
+    // Past ones are dropped after folding, so a last check that has just
+    // passed still puts its items in the leave alarm.
+    .filter((s) => s.notify && !stepDone(trip, meId, s, steps))
     .map((s): PlannedReminder | null => {
       const names = reminderItems(trip, items, s, people, meId).map(label);
       const text = textFor(s, steps, names);
@@ -246,7 +249,7 @@ export function planReminders(trip: Trip, items: Item[], now: Date, people: Pers
       };
     })
     .filter((r): r is PlannedReminder => r !== null);
-  return foldLastCheck(timeline);
+  return foldLastCheck(timeline).filter((r) => r.at.getTime() > now.getTime());
 }
 
 /** A last check this close to leaving goes into the leave alarm. */
