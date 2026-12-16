@@ -251,7 +251,7 @@ export default function EditTrip() {
       setHasReturn(true);
       setReturnFlight(read(personId, 'returnFlight', draft.returnFlight));
     }
-    setReadNote(`Filled in from your ${keptNothing.current ? 'PDF' : 'screenshot'}: ${describeTicket(d, formatLocalDate)}. Check the times before saving.`);
+    setReadNote(`Filled in from your ${params.inboxId ? 'email' : keptNothing.current ? 'PDF' : 'screenshot'}: ${describeTicket(d, formatLocalDate)}. Check the times before saving.`);
   };
 
   useEffect(() => {

@@ -444,6 +444,19 @@ function splitByFlight(text: string): string[] {
   return cuts.map((start, i) => text.slice(i === 0 ? 0 : start, cuts[i + 1] ?? text.length));
 }
 
+/**
+ * A time the ticket itself calls the departure: "Departure Time: 07:00",
+ * "Dep. time 07:00". Boarding passes print the boarding time first, often
+ * under a label on the line above (Akasa), so a labelled one wins.
+ */
+function labelledDeparture(text: string): Found<string> | undefined {
+  const label = /\b(?:departure|dep\.?)\s*time\b\s*[:\-]?\s*/i.exec(text);
+  if (!label) return undefined;
+  const start = label.index + label[0].length;
+  const t = findTimes(text.slice(start, start + 14))[0];
+  return t && t.index === 0 ? { ...t, index: t.index + start, end: t.end + start } : undefined;
+}
+
 function parseFlight(flightText: string, today: Date): FlightDetails {
   const details: FlightDetails = {};
   const airports = findAirports(flightText);
@@ -462,7 +475,9 @@ function parseFlight(flightText: string, today: Date): FlightDetails {
       (t) => t.index >= date.index - 40 && !insideDate(t) && !NOT_DEPARTURE.test(lineAt(flightText, t.index)),
     );
     const time =
-      candidates.find((t) => arrives === -1 || t.index < arrives || arrives < date.index) ?? candidates[0];
+      labelledDeparture(flightText) ??
+      candidates.find((t) => arrives === -1 || t.index < arrives || arrives < date.index) ??
+      candidates[0];
     const isFlight = time && (airports.length > 0 || /flight|depart|boarding|gate|seat/i.test(flightText));
     if (isFlight) {
       details.departure = local(withYear(date.value, today), time.value);
