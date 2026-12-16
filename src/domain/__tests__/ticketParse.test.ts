@@ -466,3 +466,22 @@ describe('connections', () => {
     expect(r.at.toISOString()).toBe('2026-12-06T05:00:00.000Z');
   });
 });
+
+describe('boarding pass with the boarding time printed first', () => {
+  // Made-up passenger and PNR, laid out like an Akasa boarding pass PDF.
+  const pass = [
+    'Akasa Air AkasaAir.com Departure Terminal: Terminal 2',
+    'DOE / JANE PNR: ABC123 SEQ: 6',
+    'From: Mumbai (Terminal 2)',
+    'To: Delhi (Terminal 1)',
+    'Flight Gate Seat Boarding Time Boarding Zone',
+    'QP1111 -- 11D 06:15 2',
+    'Date: 06 Dec 2026 Departure Time: 07:00',
+  ];
+
+  it('takes the labelled departure time, not the boarding time', () => {
+    const d = parseTicketText(pass, new Date('2026-11-20T00:00:00Z'));
+    expect(d.flightNumber).toBe('QP1111');
+    expect(d.departure).toBe('2026-12-06T07:00');
+  });
+});
