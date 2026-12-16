@@ -58,14 +58,16 @@ export function NotificationActions() {
       if (handled.current.has(key)) return;
       handled.current.add(key);
 
-      const { kind, tripId } = (request.content.data ?? {}) as { kind?: StepKind | PrepKind; tripId?: string };
+      const { kind, tripId, doneKind } = (request.content.data ?? {}) as { kind?: StepKind | PrepKind; tripId?: string; doneKind?: StepKind };
       if (actionIdentifier === ACTION_SNOOZE) {
         await snoozeReminder(request.content, tripId && kind ? `${tripId}:${kind}` : request.identifier);
       } else if (tripId && (kind === 'insurance' || kind === 'visa' || kind === 'passport')) {
         await update((d) => setPrep(d, tripId, kind, 'done', newId));
       } else if (tripId && kind) {
         const trip = latest.current.trips.find((t) => t.id === tripId);
-        const step = trip && buildTimeline(livePlan(trip, latest.current.meId)).find((s) => s.kind === kind);
+        // The leave alarm also carries the last check: "Done" ticks those items.
+        const tick = doneKind ?? kind;
+        const step = trip && buildTimeline(livePlan(trip, latest.current.meId)).find((s) => s.kind === tick);
         if (trip && step) {
           const stepKind = step.kind;
           const ids = reminderItems(trip, latest.current.items, step, latest.current.owners, latest.current.meId).map((i) => i.id);

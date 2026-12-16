@@ -37,9 +37,11 @@ describe('flight home', () => {
 
   it('reminds about hotel items, not home-only ones, on the way home', () => {
     const reminders = planReminders(trip, items, new Date('2027-01-01T00:00:00Z'));
-    const check = reminders.find((r) => r.kind === 'returnLeaveCheck')!;
-    expect(check.body).toContain('Phone charger');
-    expect(check.body).not.toContain('Passports');
-    expect(reminders.find((r) => r.kind === 'returnLeave')?.body).toContain('02:15');
+    // The room check rides on the leave alarm.
+    const leave = reminders.find((r) => r.kind === 'returnLeave')!;
+    expect(leave.body).toContain('Phone charger');
+    expect(leave.body).not.toContain('Passports');
+    expect(leave.body).toContain('02:15');
+    expect(leave.doneKind).toBe('returnLeaveCheck');
   });
 });
