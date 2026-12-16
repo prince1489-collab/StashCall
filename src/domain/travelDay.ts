@@ -1,0 +1,54 @@
+import { addMinutes } from './time';
+import type { StepKind, TimelineStep } from './types';
+
+/**
+ * The travel day, one thing at a time: from an hour before the wake-up (or
+ * the room sweep) until half an hour after arriving, Today shows only what
+ * to do now and what comes after it.
+ */
+
+/** Steps that happen days before (check-in, packing, booking a ride) aren't part of the day itself. */
+const BEFORE: StepKind[] = ['pack', 'returnPack', 'checkin', 'bookRide'];
+const HOTEL: StepKind[] = ['sweep', 'checkout'];
+
+/** How long a step stays "now" after its time, unless it's ticked off. */
+export const GRACE_MINUTES = 30;
+const LEAD_MINUTES = 60;
+const TAIL_MINUTES = 30;
+
+export interface TravelDay {
+  /** The thing to do now. */
+  now: TimelineStep;
+  /** What comes after it, if anything. */
+  then?: TimelineStep;
+  /** Every step of the day, for "3 of 9 done". */
+  steps: TimelineStep[];
+}
+
+/** The day's groups: the way there, the hotel checkout and the way home. */
+function groups(steps: TimelineStep[]): TimelineStep[][] {
+  const day = steps.filter((s) => !BEFORE.includes(s.kind));
+  return [
+    day.filter((s) => !s.home && !HOTEL.includes(s.kind)),
+    day.filter((s) => HOTEL.includes(s.kind)),
+    day.filter((s) => s.home),
+  ].filter((g) => g.length > 0);
+}
+
+/**
+ * The travel day happening now, or undefined on any other day. `done`
+ * says whether a step is ticked off; ticked steps are skipped.
+ */
+export function travelDay(steps: TimelineStep[], now: Date, done: (s: TimelineStep) => boolean): TravelDay | undefined {
+  const t = now.getTime();
+  const active = groups(steps).filter((g) => {
+    const start = addMinutes(g[0].at, -LEAD_MINUTES).getTime();
+    const end = addMinutes(g[g.length - 1].at, TAIL_MINUTES).getTime();
+    return t >= start && t <= end;
+  });
+  if (active.length === 0) return undefined;
+  const day = active.flat().sort((a, b) => a.at.getTime() - b.at.getTime());
+  const left = day.filter((s) => !done(s) && s.at.getTime() >= t - GRACE_MINUTES * 60000);
+  if (left.length === 0) return undefined;
+  return { now: left[0], then: left[1], steps: day };
+}
