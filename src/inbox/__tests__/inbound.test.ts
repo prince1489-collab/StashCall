@@ -92,6 +92,21 @@ describe('inbound email function', () => {
     expect(uploads).toEqual(['1-ticket.pdf', '2-2-ticket.pdf', '3-ticket.pdf']);
   });
 
+  it('clears emails past their 30 days when the daily clean-up calls', async () => {
+    const calls = server(200);
+    const res = await handle(new Request('https://fn.example/inbound-email?key=s3cret&prune=1', { method: 'POST', body: '{}' }));
+    expect(await res.json()).toEqual({ pruned: true });
+    expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('/rest/v1/inbox?received_at=lt.'))).toBe(true);
+    expect(calls.some((c) => c.url.includes('/rest/v1/households'))).toBe(false);
+  });
+
+  it('needs the key to clean up', async () => {
+    const calls = server(200);
+    const res = await handle(new Request('https://fn.example/inbound-email?key=nope&prune=1', { method: 'POST', body: '{}' }));
+    expect(res.status).toBe(401);
+    expect(calls).toEqual([]);
+  });
+
   it('fails, so the email is sent again, when an attachment cannot be stored', async () => {
     const calls = server(503);
     const res = await handle(post(email));

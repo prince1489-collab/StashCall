@@ -81,3 +81,30 @@ nothing. The person still checks the trip form before anything is saved.
 Privacy policy line: "If StashCall can't read a booking email itself, its
 text is sent to Anthropic's Claude to find the flight and hotel details.
 Anthropic doesn't use it to train its models."
+
+## 7. Daily clean-up
+
+Emails are cleared after 30 days whenever a new email arrives. This makes
+sure it also happens when none do, as the privacy policy promises.
+
+1. Redeploy `inbound-email`: Edge Functions → `inbound-email` → **Code**
+   → paste the whole of `supabase/functions/inbound-email/index.ts` →
+   **Deploy**. (Verify JWT stays off.)
+2. SQL Editor → New query → paste this, put your `INBOUND_SECRET` in
+   place of `YOUR_INBOUND_SECRET`, and **Run**:
+
+   ```sql
+   create extension if not exists pg_cron with schema pg_catalog;
+   create extension if not exists pg_net with schema extensions;
+   select cron.schedule('stashcall-inbox-cleanup', '17 3 * * *', $$
+     select net.http_post(
+       url := 'https://zuhawtlmobsdlaldajaf.supabase.co/functions/v1/inbound-email?prune=1&key=YOUR_INBOUND_SECRET',
+       headers := '{"Content-Type": "application/json"}'::jsonb,
+       body := '{}'::jsonb
+     );
+   $$);
+   ```
+
+It runs every night at 03:17 UTC. To see it ran: **Integrations → Cron**
+(or **Database → Cron**) → `stashcall-inbox-cleanup` → history.
+

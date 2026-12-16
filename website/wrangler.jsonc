@@ -1,0 +1,10 @@
+// The stashcall.com website: plain pages in ./public, served by Cloudflare.
+// Set up in WEBSITE.md. Nothing here is built; Cloudflare copies the files.
+{
+  "name": "stashcall-website",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  }
+}
