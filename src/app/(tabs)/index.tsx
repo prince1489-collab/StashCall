@@ -20,6 +20,7 @@ import { ReminderStatus } from '../../ui/ReminderStatus';
 import { BoardingPasses } from '../../ui/BoardingPasses';
 import { FamilyStatus } from '../../ui/FamilyStatus';
 import { Tickets } from '../../ui/Tickets';
+import { PinPrompts } from '../../ui/PinPrompts';
 import { colors, fonts, space } from '../../ui/theme';
 
 /** How close the next step must be before Today shows it in full, with tickets. */
@@ -157,6 +158,7 @@ export default function Today() {
           />
         </View>
       )}
+      {next ? <PinPrompts trip={currentTrip} now={now} /> : null}
       <FamilyStatus trip={currentTrip} now={now} />
       {next ? <BeforeYouGo trip={currentTrip} compact /> : null}
       {soon ? <BoardingPasses trip={currentTrip} compact /> : null}

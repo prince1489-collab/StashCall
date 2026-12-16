@@ -30,6 +30,8 @@ export interface AppData {
   home?: Place;
   /** Booking references and surname for filling in online check-in. On this phone only, never shared. */
   checkIn?: CheckInDetails;
+  /** Pin prompts waved away with "Not now": "home", "stay:<trip id>". On this phone only. */
+  pinPromptsDismissed?: string[];
   /** Live drive times to the airport, by "tripId:out" or "tripId:home". On this phone only. */
   traffic?: Record<string, TrafficCheck>;
 }
