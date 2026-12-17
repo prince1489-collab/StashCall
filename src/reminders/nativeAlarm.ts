@@ -32,7 +32,7 @@ export async function fullScreenAlarmsOn(): Promise<boolean> {
 export async function setFullScreenAlarms(on: boolean): Promise<void> {
   enabled = on;
   await AsyncStorage.setItem(KEY, on ? 'on' : 'off').catch(() => {});
-  if (!on) setNativeAlarms([]);
+  if (!on) clearNativeAlarms();
   for (const l of listeners) l(on);
 }
 
@@ -56,10 +56,19 @@ function setNativeAlarms(alarms: { id: string; at: number; title: string; body: 
   }
 }
 
+/** Cancels every full-screen alarm, snoozes too, so none can ring. */
+export function clearNativeAlarms(): void {
+  try {
+    StashcallAlarm?.clearAlarms();
+  } catch (e) {
+    reportError('clearAlarms', e);
+  }
+}
+
 /** Sets the full-screen alarms to match the plan's alarm-style reminders. */
 export async function syncNativeAlarms(plan: PlannedReminder[]): Promise<void> {
   if (!NATIVE_ALARMS) return;
-  if (!(await fullScreenAlarmsOn())) return setNativeAlarms([]);
+  if (!(await fullScreenAlarmsOn())) return clearNativeAlarms();
   const now = Date.now();
   setNativeAlarms(
     plan

@@ -24,6 +24,11 @@ class StashcallAlarmModule : Module() {
       Alarms.replace(ctx, alarms.mapNotNull { toAlarm(it) })
     }
 
+    Function("clearAlarms") {
+      val ctx = context ?: return@Function
+      Alarms.clear(ctx)
+    }
+
     Function("addAlarm") { alarm: Map<String, Any?> ->
       val ctx = context ?: return@Function
       toAlarm(alarm)?.let { Alarms.add(ctx, it) }
