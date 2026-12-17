@@ -39,6 +39,23 @@ export interface EntryPrefs {
   owners?: Person[];
   passportCountry?: string;
   oci?: boolean;
+  entryAI?: Record<string, EntryRule>;
+}
+
+/** Where an AI summary is kept: one per passport, OCI card and country. */
+export function aiKey(passport: string, country: string, oci?: boolean): string {
+  return `${passport}:${country}${oci && country === 'IN' ? ':oci' : ''}`;
+}
+
+/** AI summaries are asked again after this many days. */
+export const AI_DAYS = 60;
+
+function freshAI(prefs: EntryPrefs, key: string, today: LocalDate | undefined): EntryRule | undefined {
+  const r = prefs.entryAI?.[key];
+  if (!r) return undefined;
+  const [y, m, d] = r.checked.split('-').map(Number);
+  const stale = new Date(Date.UTC(y, m - 1, d + AI_DAYS)).toISOString().slice(0, 10);
+  return today && today > stale ? undefined : r;
 }
 
 const countryOf = (code?: string) => (code ? AIRPORTS[code]?.country : undefined);
@@ -95,7 +112,7 @@ function arrivalDay(trip: Trip, country: string): LocalDate | undefined {
   return (leg?.lands ?? leg?.departure ?? trip.flight?.departure ?? trip.returnFlight?.departure)?.slice(0, 10);
 }
 
-export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
+export function tripEntry(trip: Trip, prefs: EntryPrefs, now = new Date()): TripEntry {
   const countries = tripCountries(trip);
   const people = travellers(trip, prefs.owners ?? []);
   const passports: { passport?: string; oci?: boolean; personId?: string; name?: string }[] = people.length > 0
@@ -120,7 +137,8 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
       if (g.passport === country) continue; // Going home needs nothing.
       const found = entryRule(g.passport, country, { oci: g.oci });
       const lapsed = !!found?.until && !!start && start > found.until;
-      const rule = lapsed ? undefined : found;
+      // Nothing checked (or no longer): an AI summary, if one was asked for.
+      const rule = found && !lapsed ? found : freshAI(prefs, aiKey(g.passport, country, g.oci), now.toISOString().slice(0, 10));
       const days = rule?.maxDays ? stayDays(trip, country) : undefined;
       const overstay = days !== undefined && days > rule!.maxDays! ? days : undefined;
       checks.push({
@@ -145,7 +163,8 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
 export function entryStatus(e: TripEntry): 'clear' | 'needed' | 'unknown' {
   if (e.checks.some((c) => c.rule && !NOTHING_AHEAD.has(c.rule.need))) return 'needed';
   // A stay longer than the rule allows needs a visa StashCall can't name.
-  if (e.countries.length === 0 || e.unknownLegs > 0 || e.missing.length > 0 || e.checks.some((c) => !c.rule || c.overstay)) return 'unknown';
+  // An AI summary never ticks the visa off: someone should check it.
+  if (e.countries.length === 0 || e.unknownLegs > 0 || e.missing.length > 0 || e.checks.some((c) => !c.rule || c.rule.ai || c.overstay)) return 'unknown';
   return 'clear';
 }
 

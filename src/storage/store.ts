@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { CheckInDetails } from '../domain/bookingRef';
+import type { EntryRule } from '../domain/entryRules';
 import type { Place } from '../domain/places';
 import type { TrafficCheck } from '../domain/traffic';
 import type { InsuranceCover, Item, LocalDate, Owner, Ticket, Trip } from '../domain/types';
@@ -28,6 +29,8 @@ export interface AppData {
   passportCountry?: string;
   /** The household passport holder has an OCI card. */
   oci?: boolean;
+  /** AI summaries of entry rules StashCall hasn't checked, by "passport:country[:oci]". On this phone only. */
+  entryAI?: Record<string, EntryRule>;
   /** This phone's own messages for a driver, in any language, with {time}-style blanks. Not shared. */
   driverTemplates?: { toAirport?: string; fromAirport?: string };
   /** This phone's person's home, with its map pin, for rides to and from the airport. Not shared. */

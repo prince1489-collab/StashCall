@@ -54,7 +54,7 @@ const REMIND_DAYS: Record<PrepKind, [number, number]> = {
 
 /** What the household told us once, for every trip. */
 export type PrepPrefs = Pick<AppData, 'insurance' | 'insuranceEnds' | 'passportExpires'> &
-  Partial<Pick<AppData, 'owners' | 'passportCountry' | 'oci'>>;
+  Partial<Pick<AppData, 'owners' | 'passportCountry' | 'oci' | 'entryAI'>>;
 
 /** Countries often want 6 months left on a passport after arrival. */
 export const PASSPORT_MONTHS = 6;
@@ -198,8 +198,8 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
     const expires = first?.date;
     // The strictest rule among the destinations, when StashCall knows them all.
     // Some count the months from arrival, some from leaving, and "valid for
-    // the whole stay" (0 months) means past the last day.
-    const ruled = entry.checks.length > 0 && entry.checks.every((c) => c.rule) ? entry.checks.map((c) => c.rule!) : [];
+    // the whole stay" (0 months) means past the last day. AI summaries aren't trusted for this.
+    const ruled = entry.checks.length > 0 && entry.checks.every((c) => c.rule && !c.rule.ai) ? entry.checks.map((c) => c.rule!) : [];
     const rules = ruled.length > 0 ? ruled.map((r) => ({ months: r.passportMonths, fromLeaving: !!r.passportFromLeaving })) : [{ months: PASSPORT_MONTHS, fromLeaving: false }];
     const needBy = (r: PassportRule) => (dates ? (r.months === 0 ? dates.end : addMonths(r.fromLeaving ? dates.end : dates.start, r.months)) : '');
     const strictest = rules.reduce((a, b) => (needBy(b) > needBy(a) ? b : a));
