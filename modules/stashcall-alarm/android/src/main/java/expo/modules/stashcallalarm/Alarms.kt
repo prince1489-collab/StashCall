@@ -60,6 +60,12 @@ object Alarms {
     save(ctx, all)
   }
 
+  /** Cancels every alarm, snoozes too: full-screen alarms turned off, or notifications off. */
+  fun clear(ctx: Context) {
+    for (a in load(ctx)) cancel(ctx, a)
+    save(ctx, emptyList())
+  }
+
   /** Sets one more alarm, replacing any with the same id. */
   fun add(ctx: Context, alarm: Alarm) {
     val rest = load(ctx).filter { it.id != alarm.id }

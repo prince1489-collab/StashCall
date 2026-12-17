@@ -16,6 +16,8 @@ export interface NativeAlarm {
 interface StashcallAlarmModule {
   setAlarms(alarms: NativeAlarm[]): void;
   addAlarm(alarm: NativeAlarm): void;
+  /** Cancels every alarm, snoozes included. */
+  clearAlarms(): void;
   stop(): void;
   isRinging(): boolean;
   canUseFullScreen(): boolean;

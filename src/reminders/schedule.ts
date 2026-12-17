@@ -3,7 +3,7 @@ import { Linking, Platform } from 'react-native';
 
 import type { PlannedReminder } from './plan';
 import { alarmProblem, type AlarmProblem } from './alarmHealth';
-import { nativeAlarmProblem, snoozeNativeAlarm, syncNativeAlarms } from './nativeAlarm';
+import { clearNativeAlarms, nativeAlarmProblem, snoozeNativeAlarm, syncNativeAlarms } from './nativeAlarm';
 
 // Android fixes a channel's sound and importance when it's first created, so
 // alarm-style reminders need a new channel id.
@@ -156,7 +156,7 @@ export async function syncReminders(plan: PlannedReminder[], tripIds: string[]):
   );
   if ((await getPermission()) !== 'granted') {
     // Without notifications the alarm screen can't show, so it couldn't be stopped: set none.
-    await syncNativeAlarms([]);
+    clearNativeAlarms();
     return 0;
   }
   await syncNativeAlarms(plan);
