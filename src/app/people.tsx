@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { passportName } from '../domain/countries';
 import { addPerson, removePerson, updatePerson } from '../domain/people';
 import { shortDate } from '../domain/prep';
 import type { Person } from '../domain/types';
 import { useAppData } from '../state/AppData';
 import { newId } from '../storage/store';
+import { CountryPicker } from '../ui/CountryPicker';
 import { PrimaryButton, Section, SwitchRow, pickDate } from '../ui/Form';
 import { colors, fonts, space } from '../ui/theme';
 
@@ -17,6 +19,7 @@ export default function People() {
   const { data, update } = useAppData();
   const [name, setName] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [passportFor, setPassportFor] = useState<Person | null>(null);
 
   const add = async () => {
     const clean = name.trim();
@@ -42,7 +45,12 @@ export default function People() {
       {data.owners.map((p) => {
         const open = openId === p.id;
         const me = data.meId === p.id;
-        const meta = [me ? 'You' : null, p.child ? 'Child' : null, p.passportExpires ? `Passport to ${shortDate(p.passportExpires)}` : null]
+        const meta = [
+          me ? 'You' : null,
+          p.child ? 'Child' : null,
+          p.passportCountry ? passportName(p.passportCountry) : null,
+          p.passportExpires ? `Passport to ${shortDate(p.passportExpires)}` : null,
+        ]
           .filter(Boolean)
           .join(' · ');
         return (
@@ -78,6 +86,17 @@ export default function People() {
                 >
                   Passport expires: {p.passportExpires ? shortDate(p.passportExpires) : 'Add date'}
                 </Text>
+                <Text style={styles.link} onPress={() => setPassportFor(p)} accessibilityRole="button">
+                  Passport: {p.passportCountry ? passportName(p.passportCountry) : 'Add country'}
+                </Text>
+                {p.passportCountry && p.passportCountry !== 'IN' ? (
+                  <SwitchRow
+                    label="Has an OCI card"
+                    hint="Overseas Citizen of India: no visa needed for India."
+                    value={!!p.oci}
+                    onChange={(v) => update((d) => updatePerson(d, p.id, { oci: v || undefined }))}
+                  />
+                ) : null}
                 <Text style={[styles.link, { color: colors.danger }]} onPress={() => remove(p)} accessibilityRole="button">
                   Remove {p.name}
                 </Text>
@@ -100,6 +119,17 @@ export default function People() {
         />
       </Section>
       <PrimaryButton label="Add" onPress={add} disabled={!name.trim()} />
+      <CountryPicker
+        visible={!!passportFor}
+        title={passportFor ? `${passportFor.name}'s passport` : 'Passport'}
+        value={passportFor?.passportCountry}
+        passports
+        onPick={(code) => {
+          const id = passportFor!.id;
+          update((d) => updatePerson(d, id, { passportCountry: code }));
+        }}
+        onClose={() => setPassportFor(null)}
+      />
     </ScrollView>
   );
 }
