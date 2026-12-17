@@ -141,7 +141,13 @@ function describe(t: PrepTask, data: AppData, act: {
         if (needed.length > 0)
           return {
             title: applyTitle(needed),
-            hint: `${lead >= 60 ? 'Start now: these take weeks or months.' : 'Apply in good time.'} ${when ?? ''}`,
+            hint: `${
+              lead >= 60
+                ? 'Start early: this can take weeks or months.'
+                : needed.length === 1 && needed[0].rule!.apply?.takes
+                  ? `It takes ${needed[0].rule!.apply!.takes!.toLowerCase()}.`
+                  : 'Apply in good time.'
+            } ${when ?? ''}`,
             choices: [
               { label: needed.length > 1 ? 'Got them' : 'Got it', onPress: () => act.set('visa', 'done') },
               { label: 'Not needed', onPress: () => act.set('visa', 'notNeeded') },
@@ -169,7 +175,7 @@ function describe(t: PrepTask, data: AppData, act: {
         return {
           title: 'Visa',
           hint: `No visa to apply for before you go.${forms ? ' There are forms to fill in before you land.' : ''}`,
-          choices: [{ label: 'Got a visa anyway', onPress: () => act.set('visa', 'done') }],
+          choices: [],
         };
       }
       if (t.status === 'notNeeded') return { title: 'Visa', hint: 'Not needed for this trip.', choices: [] };
