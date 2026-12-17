@@ -15,6 +15,7 @@ import { useAppData } from '../../state/AppData';
 import { BeforeYouGo } from '../../ui/BeforeYouGo';
 import { Checklist } from '../../ui/Checklist';
 import { Logo } from '../../ui/Icons';
+import { PinPrompts } from '../../ui/PinPrompts';
 import { PrimaryButton, formatLocalDate } from '../../ui/Form';
 import { ReminderStatus } from '../../ui/ReminderStatus';
 import { BoardingPasses } from '../../ui/BoardingPasses';
@@ -172,6 +173,7 @@ export default function Today() {
           />
         </View>
       )}
+      {next ? <PinPrompts trip={currentTrip} now={now} /> : null}
       <FamilyStatus trip={currentTrip} now={now} />
       {next ? <BeforeYouGo trip={currentTrip} compact /> : null}
       {soon ? <BoardingPasses trip={currentTrip} compact /> : null}
