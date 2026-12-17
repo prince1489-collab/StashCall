@@ -32,7 +32,6 @@
     "scheme": "stashcall",
     "plugins": [
       "expo-router",
-      "expo-background-task",
       [
         "expo-splash-screen",
         {
