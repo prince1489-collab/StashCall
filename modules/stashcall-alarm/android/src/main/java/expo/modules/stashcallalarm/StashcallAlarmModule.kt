@@ -19,24 +19,31 @@ class StashcallAlarmModule : Module() {
     Name("StashcallAlarm")
 
     // [{ id, at (ms since 1970), title, body }]: replaces every alarm set before, keeping snoozes.
+    // Each function returns whether it could act, and never uses an early return: Expo's
+    // Function infers its result type from the body, and a bare return@Function breaks that.
     Function("setAlarms") { alarms: List<Map<String, Any?>> ->
-      val ctx = context ?: return@Function
-      Alarms.replace(ctx, alarms.mapNotNull { toAlarm(it) })
+      val ctx = context
+      if (ctx != null) Alarms.replace(ctx, alarms.mapNotNull { toAlarm(it) })
+      ctx != null
     }
 
     Function("clearAlarms") {
-      val ctx = context ?: return@Function
-      Alarms.clear(ctx)
+      val ctx = context
+      if (ctx != null) Alarms.clear(ctx)
+      ctx != null
     }
 
     Function("addAlarm") { alarm: Map<String, Any?> ->
-      val ctx = context ?: return@Function
-      toAlarm(alarm)?.let { Alarms.add(ctx, it) }
+      val ctx = context
+      val a = toAlarm(alarm)
+      if (ctx != null && a != null) Alarms.add(ctx, a)
+      ctx != null && a != null
     }
 
     Function("stop") {
-      val ctx = context ?: return@Function
-      AlarmService.send(ctx, AlarmService.ACTION_STOP)
+      val ctx = context
+      if (ctx != null) AlarmService.send(ctx, AlarmService.ACTION_STOP)
+      ctx != null
     }
 
     Function("isRinging") {
@@ -45,8 +52,8 @@ class StashcallAlarmModule : Module() {
 
     // Android 14+ lets people (or Google Play) turn off full-screen alarms.
     Function("canUseFullScreen") {
-      val ctx = context ?: return@Function true
-      if (Build.VERSION.SDK_INT >= 34) {
+      val ctx = context
+      if (ctx != null && Build.VERSION.SDK_INT >= 34) {
         ctx.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() ?: true
       } else {
         true
@@ -54,19 +61,9 @@ class StashcallAlarmModule : Module() {
     }
 
     Function("openFullScreenSettings") {
-      val ctx = context ?: return@Function
-      val intent = if (Build.VERSION.SDK_INT >= 34) {
-        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}"))
-      } else {
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
-      }
-      try {
-        ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-      } catch (_: Exception) {
-        ctx.startActivity(
-          Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-      }
+      val ctx = context
+      if (ctx != null) openFullScreenSettings(ctx)
+      ctx != null
     }
 
     // The alarm volume: at 0 nothing rings, whatever StashCall does.
@@ -76,6 +73,23 @@ class StashcallAlarmModule : Module() {
         "volume" to (am?.getStreamVolume(AudioManager.STREAM_ALARM) ?: -1),
         "max" to (am?.getStreamMaxVolume(AudioManager.STREAM_ALARM) ?: -1),
       )
+    }
+  }
+
+  private fun openFullScreenSettings(ctx: Context) {
+    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+    val intent = if (Build.VERSION.SDK_INT >= 34) {
+      Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}"))
+    } else {
+      details
+    }
+    try {
+      ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+      try {
+        ctx.startActivity(details.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      } catch (_: Exception) {
+      }
     }
   }
 
