@@ -3,6 +3,7 @@ import { Linking, Platform } from 'react-native';
 
 import type { PlannedReminder } from './plan';
 import { alarmProblem, type AlarmProblem } from './alarmHealth';
+import { nativeAlarmProblem, snoozeNativeAlarm, syncNativeAlarms } from './nativeAlarm';
 
 // Android fixes a channel's sound and importance when it's first created, so
 // alarm-style reminders need a new channel id.
@@ -96,7 +97,7 @@ export async function openAlarmSoundSettings(packageName: string): Promise<void>
 export async function alarmChannelProblem(): Promise<AlarmProblem | undefined> {
   if (Platform.OS !== 'android') return undefined;
   try {
-    return alarmProblem(await Notifications.getNotificationChannelAsync(CHANNEL));
+    return alarmProblem(await Notifications.getNotificationChannelAsync(CHANNEL)) ?? nativeAlarmProblem();
   } catch {
     return undefined;
   }
@@ -153,7 +154,12 @@ export async function syncReminders(plan: PlannedReminder[], tripIds: string[]):
   await Promise.all(
     existing.filter((n) => !keep(n)).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
   );
-  if ((await getPermission()) !== 'granted') return 0;
+  if ((await getPermission()) !== 'granted') {
+    // Without notifications the alarm screen can't show, so it couldn't be stopped: set none.
+    await syncNativeAlarms([]);
+    return 0;
+  }
+  await syncNativeAlarms(plan);
   let scheduled = 0;
   for (const r of plan) {
     if (r.at.getTime() <= Date.now()) continue;
@@ -215,6 +221,9 @@ export async function snoozeReminder(content: Notifications.NotificationContent,
       channelId: critical ? CHANNEL : GENTLE_CHANNEL,
     },
   });
+  if (critical) {
+    await snoozeNativeAlarm(key, new Date(Date.now() + SNOOZE_MINUTES * 60 * 1000), content.title ?? 'StashCall', content.body ?? '');
+  }
 }
 
 /** Sends a sample reminder a few seconds from now so testers can trust it works. */
@@ -234,6 +243,8 @@ export async function sendTestReminder(body: string): Promise<boolean> {
       channelId: CHANNEL,
     },
   });
+  // And the full-screen alarm, so the person sees and hears exactly what will wake them.
+  await snoozeNativeAlarm('test', new Date(Date.now() + 5000), 'StashCall test alarm', body);
   return true;
 }
 

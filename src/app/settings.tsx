@@ -15,6 +15,8 @@ import { Row, Section, SwitchRow, pickDate } from '../ui/Form';
 import { setReportsConsent, useReportsConsent } from '../reports/reports';
 import { SHARING_SET_UP } from '../sync/client';
 import { ReminderStatus } from '../ui/ReminderStatus';
+import { NATIVE_ALARMS, setFullScreenAlarms, useFullScreenAlarms } from '../reminders/nativeAlarm';
+import { useReminders } from '../reminders/Reminders';
 import { colors, space } from '../ui/theme';
 
 export default function Settings() {
@@ -22,6 +24,8 @@ export default function Settings() {
   const sync = useSync();
   const inbox = useInbox();
   const reports = useReportsConsent();
+  const fullScreen = useFullScreenAlarms();
+  const reminders = useReminders();
 
   const deleteAll = () =>
     Alert.alert(
@@ -45,6 +49,19 @@ export default function Settings() {
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.heading}>Reminders</Text>
       <ReminderStatus />
+      {NATIVE_ALARMS ? (
+        <Section title="Alarms">
+          <SwitchRow
+            label="Full-screen alarms"
+            hint="Wake-up and leave alarms fill the screen and keep ringing at alarm volume until you stop them, even when the phone is muted."
+            value={fullScreen}
+            onChange={async (v) => {
+              await setFullScreenAlarms(v);
+              reminders.refresh();
+            }}
+          />
+        </Section>
+      ) : null}
 
       <Section title="Family sharing">
         <Nav onPress={() => router.push('/household')}>

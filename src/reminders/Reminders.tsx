@@ -19,6 +19,8 @@ interface RemindersContext {
   scheduled: number;
   askPermission: () => Promise<PermissionState>;
   askExact: () => Promise<void>;
+  /** Re-plans and re-checks now, after a setting changes. */
+  refresh: () => void;
 }
 
 const Ctx = createContext<RemindersContext | null>(null);
@@ -78,9 +80,11 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     setTick((t) => t + 1);
   }, []);
 
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
+
   const value = useMemo(
-    () => ({ permission, exact, alarm, scheduled, askPermission, askExact }),
-    [permission, exact, alarm, scheduled, askPermission, askExact],
+    () => ({ permission, exact, alarm, scheduled, askPermission, askExact, refresh }),
+    [permission, exact, alarm, scheduled, askPermission, askExact, refresh],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
