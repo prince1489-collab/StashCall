@@ -11,7 +11,9 @@ import { useSync } from '../sync/SyncProvider';
 import type { InsuranceCover } from '../domain/types';
 import { COVER_LABELS } from '../ui/BeforeYouGo';
 import { shortDate } from '../domain/prep';
-import { Row, Section, pickDate } from '../ui/Form';
+import { Row, Section, SwitchRow, pickDate } from '../ui/Form';
+import { setReportsConsent, useReportsConsent } from '../reports/reports';
+import { SHARING_SET_UP } from '../sync/client';
 import { ReminderStatus } from '../ui/ReminderStatus';
 import { colors, space } from '../ui/theme';
 
@@ -19,6 +21,7 @@ export default function Settings() {
   const { data, resetAll, update } = useAppData();
   const sync = useSync();
   const inbox = useInbox();
+  const reports = useReportsConsent();
 
   const deleteAll = () =>
     Alert.alert(
@@ -128,12 +131,23 @@ export default function Settings() {
           label="Stored on this phone"
           hint={`${data.trips.length} trip${data.trips.length === 1 ? '' : 's'}, ${data.items.length} item${
             data.items.length === 1 ? '' : 's'
-          }. Nothing is sent to a server unless you turn on family sharing, which shares ticket screenshots but no other photos.`}
+          }. Nothing is sent to a server unless you turn on family sharing, which shares ticket screenshots but no other photos, or problem reports, which hold none of your data.`}
         />
         <Text style={[styles.action, { color: colors.danger }]} onPress={deleteAll} accessibilityRole="button">
           Delete all my data
         </Text>
       </Section>
+
+      {SHARING_SET_UP ? (
+        <Section title="Problem reports">
+          <SwitchRow
+            label="Send problem reports"
+            hint="A short report when something goes wrong or a ticket can't be read: what failed, the app version and phone model. Never your trips, names, tickets or photos."
+            value={!!reports.consent}
+            onChange={(v) => void setReportsConsent(v)}
+          />
+        </Section>
+      ) : null}
 
       <Section title="Tester feedback">
         <Nav onPress={sendFeedback}>

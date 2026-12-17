@@ -18,6 +18,8 @@ import { blankStop, checkoutStop, stopName, withReadStops } from '../../domain/s
 import { deletePhoto, pickTickets } from '../../storage/photos';
 import { newId } from '../../storage/store';
 import { readProblem, readTicket } from '../../tickets/readTicket';
+import { noteChecked, noteReading } from '../../reports/reports';
+import { savedTimes } from '../../reports/summary';
 import { removeEmailById } from '../../inbox/api';
 import { supabase } from '../../sync/client';
 import { findBookingRefs, keepRefs } from '../../domain/bookingRef';
@@ -214,6 +216,11 @@ export default function EditTrip() {
 
   /** True when what was shared was only PDFs, which aren't kept with the trip. */
   const keptNothing = useRef(false);
+  /** Every booking read into this form, to report on saving which of it the person corrected. */
+  const readBookings = useRef<TicketDetails[]>([]);
+  const readFrom = useRef<'share' | 'form' | 'email'>('form');
+  const noteSavedReading = () =>
+    noteChecked(readFrom.current, readBookings.current, savedTimes(draft), params.ai === '1');
 
   /**
    * The checkout a booking proposes. For a hotel booking on a trip already
@@ -340,6 +347,7 @@ export default function EditTrip() {
     if (shared.length === 0 && !details) return;
     setAdded(shared);
     keptNothing.current = shared.length === 0;
+    readFrom.current = params.inboxId ? 'email' : 'share';
     applyTickets(Array.isArray(details) ? details : [details ?? {}], params.problem);
     if (params.text) setReadText(params.text);
     followPassenger(params.text);
@@ -351,6 +359,7 @@ export default function EditTrip() {
    */
   const applyTickets = (list: TicketDetails[], problem?: string) => {
     const useful = list.filter(hasTripDetails);
+    readBookings.current = [...readBookings.current, ...useful];
     if (useful.length <= 1) return applyTicket(useful[0] ?? list[0] ?? {}, problem);
     const s = sortJourneys(useful, deviceZone());
     // Only the way home, for a trip that already has its way there.
@@ -427,6 +436,7 @@ export default function EditTrip() {
     try {
       const readings = [];
       for (const uri of uris) readings.push(await readTicket(uri));
+      noteReading('form', readings);
       applyTickets(
         readings.map((r) => r.details),
         readings.map(readProblem).find(Boolean),
@@ -497,6 +507,7 @@ export default function EditTrip() {
     if (stopsUnset.length > 0) return stopsZoneAlert();
     const tripId = currentTrip.id;
     saved.current = true;
+    noteSavedReading();
     const out = hasFlight ? flight : undefined;
     const home = hasReturn ? returnFlight : undefined;
     const refs = findBookingRefs(readText);
@@ -569,6 +580,7 @@ export default function EditTrip() {
     };
     saved.current = true;
     await saveTrip(trip);
+    noteSavedReading();
     // The PNRs on the tickets, so check-in can fill them in. On this phone only.
     const refs = findBookingRefs(readText);
     if (refs.length > 0) await update((d) => keepRefs(d, trip.id, refs, data.meId));

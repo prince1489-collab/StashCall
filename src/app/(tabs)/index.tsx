@@ -17,6 +17,7 @@ import { BeforeYouGo } from '../../ui/BeforeYouGo';
 import { Checklist } from '../../ui/Checklist';
 import { Logo } from '../../ui/Icons';
 import { PinPrompts } from '../../ui/PinPrompts';
+import { ReportsPrompt } from '../../ui/ReportsPrompt';
 import { PrimaryButton, formatLocalDate } from '../../ui/Form';
 import { ReminderStatus } from '../../ui/ReminderStatus';
 import { BoardingPasses } from '../../ui/BoardingPasses';
@@ -68,6 +69,7 @@ export default function Today() {
           Got a booking email or boarding pass? Share its PDF to StashCall from Gmail or WhatsApp, or share a screenshot
           from your gallery. It fills in the trip for you.
         </Text>
+        <ReportsPrompt />
       </ScrollView>
     );
   }
@@ -111,6 +113,7 @@ export default function Today() {
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.tripName}>{currentTrip.name}</Text>
       <InboxBanner />
+      <ReportsPrompt />
       {savedItems(data.items).length === 0 ? (
         <View style={styles.nudge}>
           <Text style={styles.nudgeTitle}>What do you tend to forget?</Text>

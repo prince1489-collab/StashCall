@@ -37,6 +37,10 @@ export interface AppData {
 }
 
 const KEY = 'stashcall:data';
+/** The last copy of the data that couldn't be read, kept in case it can be rescued. */
+const CORRUPT_KEY = 'stashcall:data:corrupt';
+/** Why it couldn't be read, until a problem report has been made of it. */
+export const CORRUPT_NOTE_KEY = 'stashcall:data:corrupt-note';
 
 export const EMPTY_DATA: AppData = { version: 1, owners: [], items: [], trips: [] };
 
@@ -46,8 +50,11 @@ export async function loadData(): Promise<AppData> {
   try {
     const parsed = JSON.parse(raw) as AppData;
     return { ...EMPTY_DATA, ...parsed };
-  } catch {
-    // Corrupt data should never brick the app; start fresh.
+  } catch (e) {
+    // Corrupt data should never brick the app; start fresh, but keep the
+    // broken copy (it may be rescued by hand). Problem reports pick up the note.
+    await AsyncStorage.setItem(CORRUPT_KEY, raw).catch(() => {});
+    await AsyncStorage.setItem(CORRUPT_NOTE_KEY, e instanceof Error ? e.message : String(e)).catch(() => {});
     return EMPTY_DATA;
   }
 }
