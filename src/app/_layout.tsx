@@ -1,11 +1,12 @@
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { Manrope_800ExtraBold } from '@expo-google-fonts/manrope/800ExtraBold';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { StatusBar } from 'expo-status-bar';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { NotificationActions } from '../reminders/NotificationActions';
 import { LiveWatcher } from '../live/LiveWatcher';
@@ -17,8 +18,11 @@ import { LandingFiller } from '../tickets/LandingFiller';
 import { AppDataProvider } from '../state/AppData';
 import { SyncProvider } from '../sync/SyncProvider';
 import { InboxProvider } from '../inbox/InboxProvider';
-import { colors, fonts } from '../ui/theme';
+import { colors, fonts, space } from '../ui/theme';
+import { installCrashHandler, report } from '../reports/reports';
+import { ReportsWatcher } from '../reports/ReportsWatcher';
 
+installCrashHandler();
 configureNotifications();
 // Keep the navy splash up until the fonts are ready, so text never jumps.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -37,6 +41,7 @@ export default function RootLayout() {
         <SyncProvider>
           <InboxProvider>
             <RemindersProvider>
+              <ReportsWatcher />
               <NotificationActions />
               <ShareInbox />
               <PdfPageRenderer />
@@ -71,3 +76,33 @@ export default function RootLayout() {
     </ShareIntentProvider>
   );
 }
+
+/**
+ * A screen that throws while drawing shows this instead of closing the app,
+ * and the error is reported (if the person said yes to reports).
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    void report('crash', `Screen error: ${error.name}: ${error.message}`, { stack: error.stack });
+  }, [error]);
+  return (
+    <View style={styles.errorBox}>
+      <Text style={styles.errorTitle}>Something went wrong</Text>
+      <Text style={styles.errorText}>
+        StashCall hit a problem showing this screen. Your trips and reminders are safe. Try again, and if it keeps
+        happening, send feedback from Settings.
+      </Text>
+      <Pressable onPress={() => void retry()} accessibilityRole="button" style={styles.errorButton}>
+        <Text style={styles.errorButtonText}>Try again</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  errorBox: { flex: 1, justifyContent: 'center', padding: space.xl, gap: space.m, backgroundColor: colors.bg },
+  errorTitle: { fontSize: 22, fontFamily: fonts.bold, color: colors.text },
+  errorText: { fontSize: 16, color: colors.muted, lineHeight: 22 },
+  errorButton: { backgroundColor: colors.accent, borderRadius: 12, padding: space.l, alignItems: 'center', marginTop: space.s },
+  errorButtonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+});

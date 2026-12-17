@@ -10,6 +10,7 @@ import type { Ticket, Trip } from '../domain/types';
 import type { AppData } from '../storage/store';
 import { readProblem, type TicketReading } from '../tickets/readTicket';
 import { formatLocalDate } from '../ui/Form';
+import { noteReading } from '../reports/reports';
 
 /** True when the booking is about the trip we already have. */
 function sameTrip(trip: Trip, d: TicketDetails): boolean {
@@ -51,6 +52,7 @@ export async function routeBooking(
   inboxId?: string,
 ): Promise<RouteResult> {
   const { data, currentTrip, update, viewTrip } = ctx;
+  noteReading(inboxId ? 'email' : 'share', readings);
   // Read by the AI helper: the trip form says so, so the person checks it closely.
   const byAI = readings.some((r) => r.ai && hasTripDetails(r.details));
   const from = { ...(inboxId && { inboxId }), ...(byAI && { ai: '1' }) };
