@@ -473,7 +473,8 @@ export default function EditTrip() {
   // Same for the flight home: it leaves from wherever you are staying.
   const returnZoneUnset = hasReturn && hasFlight && flight.international && !returnFlight.timeZoneConfirmed;
   // Each stop abroad: where its flight leaves from, and where its hotel is.
-  const abroad = hasFlight && flight.international;
+  // Abroad anywhere on the trip: a domestic first flight can still go on abroad later.
+  const abroad = [hasFlight ? flight : undefined, ...stops.map((s) => s.flight), hasReturn ? returnFlight : undefined].some((f) => f?.international);
   const stopZoneUnset = (s: Stop) => abroad && ((!!s.flight && !s.flight.timeZoneConfirmed) || (!!s.checkout && !s.checkout.timeZoneConfirmed));
   const stopsUnset = stops.filter(stopZoneUnset);
   const stopsZoneAlert = () =>

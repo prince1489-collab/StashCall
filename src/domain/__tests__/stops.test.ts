@@ -179,6 +179,10 @@ describe('multi-stop trips', () => {
   it('puts hotel bookings with the stay they fall in', () => {
     expect(checkoutStop(trip, '2027-01-12T11:00')).toBeUndefined();
     expect(checkoutStop(trip, '2027-01-14T10:00')).toBe('s1');
+    // Flying on at 09:00 before an 11:00 checkout: still the first hotel's.
+    const early = { ...trip, stops: [{ ...trip.stops![0], flight: { ...trip.stops![0].flight!, departure: '2027-01-12T09:00' } }] };
+    expect(checkoutStop(early, '2027-01-12T11:00')).toBeUndefined();
+    expect(checkoutStop(early, '2027-01-13T11:00')).toBe('s1');
   });
 
   it('turns flights in between into stops, keeping a stop already there', () => {

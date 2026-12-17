@@ -151,10 +151,11 @@ function stayWindows(trip: Pick<Trip, 'flight' | 'stops' | 'returnFlight'>): { s
  * first stay's. Undefined `stop` means the trip's own first checkout.
  */
 export function checkoutStop(trip: Pick<Trip, 'flight' | 'stops' | 'returnFlight'>, checkout: string): string | undefined {
-  const windows = stayWindows(trip);
-  for (let i = windows.length - 1; i >= 0; i--) {
-    const w = windows[i];
-    if (w.from && checkout > w.from && (!w.to || checkout <= w.to)) return w.stop;
+  // A booking gives the latest checkout, not when you leave: a 09:00 flight
+  // on still checks out of that hotel on the day, whatever time it says.
+  // So a stay runs to the end of the day you fly on, and the earlier stay wins.
+  for (const w of stayWindows(trip)) {
+    if ((!w.from || checkout > w.from) && (!w.to || checkout.slice(0, 10) <= w.to.slice(0, 10))) return w.stop;
   }
   return undefined;
 }
