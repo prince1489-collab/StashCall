@@ -1,8 +1,9 @@
 import { AIRPORTS } from './airports';
 import { entryRule } from './entryRules';
-import type { EntryRule } from './entryRules';
+import type { EntryForm, EntryRule } from './entryRules';
 import { travellers } from './people';
-import type { LocalDate, Person, Trip } from './types';
+import { addMinutes, zonedToInstant } from './time';
+import type { FlightLeg, LocalDate, Person, Trip } from './types';
 
 /**
  * Visa and entry rules for a trip: which countries it goes to, whose
@@ -102,4 +103,54 @@ export function entryStatus(e: TripEntry): 'clear' | 'needed' | 'unknown' {
 /** Whether this check needs a visa or authorisation sorted before travel. */
 export function needsApplying(c: EntryCheck): boolean {
   return !!c.rule && !NOTHING_AHEAD.has(c.rule.need);
+}
+
+/** The day before a local date-time, as "YYYY-MM-DD". */
+function dayBefore(local: string): string {
+  const [y, m, d] = local.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
+/** The flight that lands in a country: the trip's first flight or a stop's. */
+function legInto(trip: Trip, country: string): FlightLeg | undefined {
+  return [trip.flight, ...(trip.stops ?? []).map((s) => s.flight)].find((f) => !!f && countryOf(f.destination) === country);
+}
+
+export interface FormReminder {
+  country: string;
+  form: EntryForm;
+  at: Date;
+}
+
+/**
+ * When to remind about each arrival form: the evening before the flight
+ * that lands there, when people pack, unless the form's window hasn't
+ * opened by then (India's health form opens 24 hours before landing).
+ * Without a landing time, a short window is reminded 2 hours before take-off.
+ */
+export function formReminders(trip: Trip, entry: TripEntry): FormReminder[] {
+  const out: FormReminder[] = [];
+  for (const country of entry.countries) {
+    const leg = legInto(trip, country);
+    if (!leg) continue;
+    const departs = zonedToInstant(leg.departure, leg.timeZone);
+    const landZone = (leg.destination && AIRPORTS[leg.destination]?.timeZone) || leg.timeZone;
+    const lands = leg.lands ? zonedToInstant(leg.lands, landZone) : undefined;
+    const evening = zonedToInstant(`${dayBefore(leg.departure)}T${leg.packTime}`, leg.timeZone);
+    const forms = new Map<string, EntryForm>();
+    for (const c of entry.checks) if (c.country === country) for (const f of c.rule?.forms ?? []) if (!f.optional) forms.set(f.name, f);
+    for (const form of forms.values()) {
+      let at = evening;
+      if (form.hoursBefore) {
+        if (lands) {
+          const opens = addMinutes(lands, -form.hoursBefore * 60 + 30);
+          if (opens.getTime() > at.getTime()) at = opens;
+        } else if (form.hoursBefore < 48) {
+          at = addMinutes(departs, -120);
+        }
+      }
+      out.push({ country, form, at });
+    }
+  }
+  return out;
 }

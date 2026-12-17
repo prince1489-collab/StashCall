@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { planEntryFormReminders, planPrepReminders } from '../../reminders/plan';
 import { entryStatus, tripCountries, tripEntry } from '../entry';
 import { allRules, entryRule } from '../entryRules';
 import { prepTasks } from '../prep';
@@ -101,5 +102,51 @@ describe('visa and entry rules', () => {
     }
     expect(Object.keys(allRules()).filter((k) => k.startsWith('IN:')).length).toBeGreaterThanOrEqual(20);
     expect(Object.keys(allRules()).filter((k) => k.startsWith('GB:')).length).toBeGreaterThanOrEqual(20);
+  });
+});
+
+describe('visa and form reminders', () => {
+  it('works back from how long the visa takes', () => {
+    const t = trip('BOM', 'SGN', '2027-02-05T09:40');
+    const visa = prepTasks(t, { insurance: 'annual', passportCountry: 'IN' }).find((x) => x.kind === 'visa')!;
+    // 21 days, then 7 days before, at 20:00 in Mumbai.
+    expect(visa.remindAt.map((d) => d.toISOString())).toEqual(['2027-01-15T14:30:00.000Z', '2027-01-29T14:30:00.000Z']);
+    const [r] = planPrepReminders(t, { insurance: 'annual', passportCountry: 'IN' }, new Date('2026-12-20T00:00:00Z')).filter((x) => x.kind === 'visa');
+    expect(r.title).toBe('Get your Vietnam e-visa');
+    expect(r.body).toBe('Apply at evisa.gov.vn. It takes about 3 working days. Open StashCall for the link and tick it off once you have it.');
+  });
+
+  it('reminds about a US visa a year ahead, or straight away when booked later', () => {
+    const t = trip('BOM', 'JFK', '2027-06-01T02:00', { createdAt: '2026-12-17T09:00:00Z' });
+    const visa = prepTasks(t, { insurance: 'annual', passportCountry: 'IN' }).find((x) => x.kind === 'visa')!;
+    expect(visa.remindAt[0].toISOString()).toBe('2026-12-17T14:30:00.000Z');
+  });
+
+  it("uses the destination's passport rule", () => {
+    // Japan only needs the passport valid for the stay.
+    const t = trip('LHR', 'HND', '2027-02-05T09:40');
+    const pass = prepTasks(t, { insurance: 'annual', passportCountry: 'GB', passportExpires: '2027-04-01' }).find((x) => x.kind === 'passport')!;
+    expect(pass.months).toBe(0);
+    expect(pass.status).toBe('covered');
+    const vn = prepTasks(trip('BOM', 'SGN'), { insurance: 'annual', passportCountry: 'IN', passportExpires: '2027-04-01' }).find((x) => x.kind === 'passport')!;
+    expect(vn.months).toBe(6);
+    expect(vn.problem).toBe('passportShort');
+  });
+
+  it('reminds about arrival forms the evening before, or once their window opens', () => {
+    // London 10:00 on 20 Jan, landing in Delhi 23:30 the same day.
+    const t = trip('LHR', 'DEL', '2027-01-20T10:00');
+    t.flight = { ...t.flight!, timeZone: 'Europe/London', lands: '2027-01-20T23:30' };
+    const plan = planEntryFormReminders(t, { owners: [mahiman] }, new Date('2027-01-01T00:00:00Z'));
+    expect(plan.map((r) => [r.title, r.at.toISOString(), r.url])).toEqual([
+      ['Fill in the India e-Arrival card', '2027-01-19T20:00:00.000Z', 'https://indianvisaonline.gov.in/earrival/'],
+      // Opens 24 hours before landing (18:00 UTC the day before), so the evening works too.
+      ['Fill in the Air Suvidha health self-declaration', '2027-01-19T20:00:00.000Z', 'https://airsuvidha.civilaviation.gov.in'],
+    ]);
+    // Without a landing time, the 24-hour form comes 2 hours before take-off.
+    const noLanding = { ...t, flight: { ...t.flight!, lands: undefined } };
+    expect(planEntryFormReminders(noLanding, { owners: [mahiman] }, new Date('2027-01-01T00:00:00Z'))[1].at.toISOString()).toBe('2027-01-20T08:00:00.000Z');
+    // Nothing for Bajrang, going home.
+    expect(planEntryFormReminders(t, { owners: [dad] }, new Date('2027-01-01T00:00:00Z'))).toEqual([]);
   });
 });

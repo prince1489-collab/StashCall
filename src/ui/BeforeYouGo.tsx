@@ -6,7 +6,7 @@ import { needsApplying } from '../domain/entry';
 import type { EntryCheck } from '../domain/entry';
 import type { EntryNeed } from '../domain/entryRules';
 import { updatePerson } from '../domain/people';
-import { addDoc, docsFor, prepTasks, removeDoc, setPrep, shortDate } from '../domain/prep';
+import { addDoc, docsFor, monthsText, passportRuleText, prepTasks, removeDoc, setPrep, shortDate } from '../domain/prep';
 import type { PrepTask } from '../domain/prep';
 import { instantToZoned } from '../domain/time';
 import type { InsuranceCover, PrepKind, PrepStatus, Trip } from '../domain/types';
@@ -195,13 +195,13 @@ function describe(t: PrepTask, data: AppData, act: {
       if (t.status === 'covered')
         return {
           title: 'Passport',
-          hint: `${t.whose ? `${whose} runs out first, on ${shortDate(t.date!)}. That's` : `Valid until ${shortDate(t.date!)},`} more than 6 months after you travel.`,
+          hint: `${t.whose ? `${whose} runs out first, on ${shortDate(t.date!)}. That's` : `Valid until ${shortDate(t.date!)},`} ${(t.months ?? 6) > 0 ? `more than ${monthsText(t.months ?? 6)} after you travel` : 'after this trip ends'}.`,
           choices: [{ label: 'Change date', onPress: setExpiry }],
         };
       if (t.problem === 'passportShort' && t.status === 'todo')
         return {
           title: 'Check your passport',
-          hint: `${whose} runs out on ${shortDate(t.date!)}, less than 6 months after this trip starts. Some countries refuse entry, and renewing can take weeks. ${when ?? ''}`,
+          hint: `${whose} runs out on ${shortDate(t.date!)}, ${(t.months ?? 6) > 0 ? `less than ${monthsText(t.months ?? 6)} after this trip starts` : 'before this trip ends'}. You could be refused entry, and renewing can take weeks. ${when ?? ''}`,
           choices: [
             { label: 'Renewed: new date', onPress: setExpiry },
             { label: "Checked, it's fine", onPress: () => act.set('passport', 'done') },
@@ -210,7 +210,7 @@ function describe(t: PrepTask, data: AppData, act: {
       if (t.status === 'todo')
         return {
           title: 'Check your passport',
-          hint: 'Many countries want 6 months left when you arrive. Add the expiry date of the passport that runs out first.',
+          hint: `${passportRuleText(t.months)} Add the expiry date of the passport that runs out first.`,
           choices: [
             { label: 'Add expiry date', onPress: setExpiry },
             { label: "It's fine", onPress: () => act.set('passport', 'done') },

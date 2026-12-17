@@ -4,7 +4,9 @@ import { checkIns } from '../domain/checkin';
 import { stepDone, stepFlight } from '../domain/stepsDone';
 import { livePlan } from '../domain/live';
 import { isGoing } from '../domain/people';
-import { prepTasks, shortDate } from '../domain/prep';
+import { countryName } from '../domain/countries';
+import { formReminders, needsApplying, tripEntry } from '../domain/entry';
+import { isInternational, passportRuleText, prepTasks, shortDate } from '../domain/prep';
 import { withTraffic } from '../domain/traffic';
 import { upcomingTrips } from '../domain/trips';
 import { addMinutes, instantToZoned, zonedToInstant } from '../domain/time';
@@ -18,7 +20,7 @@ export interface PlannedReminder {
   at: Date;
   title: string;
   body: string;
-  kind: StepKind | PrepKind | 'checkin';
+  kind: StepKind | PrepKind | 'checkin' | 'entryForm';
   /**
    * Time-critical reminders (wake up, leave, next flight) ring like an alarm.
    * The rest arrive as an ordinary notification, so the phone isn't ringing all day.
@@ -253,16 +255,59 @@ function prepText(t: PrepTask): { title: string; body: string } {
     case 'visa':
       return t.problem === 'visaExpires'
         ? { title: 'Visa runs out', body: `Your visa ends on ${shortDate(t.date!)}, before this trip ends. Check your dates.` }
-        : {
-            title: 'Visa and entry rules',
-            body: 'Check if you need a visa, e-visa or travel authorisation for this trip. Some take weeks. Open StashCall to tick it off.',
-          };
+        : visaText(t);
     case 'passport':
       return {
         title: t.whose ? `Check ${t.whose}'s passport` : 'Check your passport',
-        body: `It runs out on ${shortDate(t.date!)}. Many countries want 6 months left when you arrive, and renewing can take weeks.`,
+        body: `It runs out on ${shortDate(t.date!)}. ${passportRuleText(t.months)} Renewing can take weeks.`,
       };
   }
+}
+
+const NEED_WORDS: Record<string, string> = { eta: 'travel authorisation', evisa: 'e-visa', visa: 'visa' };
+
+/** "Get your Vietnam e-visa", with where and how long, when StashCall knows. */
+function visaText(t: PrepTask): { title: string; body: string } {
+  const needed = t.entry?.checks.filter(needsApplying) ?? [];
+  if (needed.length === 0)
+    return {
+      title: 'Visa and entry rules',
+      body: 'Check if you need a visa, e-visa or travel authorisation for this trip. Some take weeks. Open StashCall to tick it off.',
+    };
+  const what = (c: (typeof needed)[number]) => `${countryName(c.country)} ${NEED_WORDS[c.rule!.need] ?? 'visa'}`;
+  if (needed.length === 1) {
+    const c = needed[0];
+    const apply = c.rule!.apply;
+    const where = apply?.url ? ` at ${apply.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '')}` : '';
+    const takes = apply?.takes ? ` It takes ${apply.takes.toLowerCase()}.` : '';
+    const who = c.names.length > 0 && (t.entry?.checks.length ?? 0) > 1 ? ` for ${c.names.join(' and ')}` : '';
+    return { title: `Get your ${what(c)}`, body: `Apply${who}${where}.${takes} Open StashCall for the link and tick it off once you have it.` };
+  }
+  return {
+    title: 'Visas to sort for your trip',
+    body: `${needed.map((c) => `${what(c)}${c.names.length > 0 ? ` (${c.names.join(', ')})` : ''}`).join(', ')}. Open StashCall for the links.`,
+  };
+}
+
+/**
+ * Reminders for forms to fill in before landing, like India's e-Arrival
+ * card. A tap opens the official form.
+ */
+export function planEntryFormReminders(trip: Trip, prefs: PrepPrefs, now: Date): PlannedReminder[] {
+  if (!isInternational(trip) || trip.prep?.visa === 'notNeeded') return [];
+  return formReminders(trip, tripEntry(trip, prefs))
+    .filter((r) => r.at.getTime() > now.getTime())
+    .map((r, i) => ({
+      id: `${trip.id}:entryForm:${r.country}:${i}`,
+      at: r.at,
+      title: `Fill in the ${r.form.name}`,
+      body: `For landing in ${countryName(r.country)}. ${r.form.when} Tap to open the official form.`,
+      kind: 'entryForm' as const,
+      critical: false,
+      tripId: trip.id,
+      hasItems: false,
+      url: r.form.url,
+    }));
 }
 
 /** Reminders for the "Before you go" tasks that are still open. */
@@ -366,6 +411,7 @@ export function planAllReminders(data: AppData, now: Date): PlannedReminder[] {
   const trips = data.trips.filter((t) => isGoing(t, data.meId)).map((t) => withTraffic(livePlan(t, data.meId), data.traffic, now));
   return upcomingTrips(trips, now).flatMap((t) => [
     ...planPrepReminders(t, data, now),
+    ...planEntryFormReminders(t, data, now),
     ...planCheckInReminders(t, now, data.meId),
     ...planCheckInFollowUps(t, now, data.meId),
     ...planReminders(t, data.items, now, data.owners, data.meId),

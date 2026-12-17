@@ -1,6 +1,6 @@
 import type { AppData } from '../storage/store';
 import { DEFAULTS } from './defaults';
-import { entryStatus, tripEntry } from './entry';
+import { entryStatus, needsApplying, tripEntry } from './entry';
 import type { TripEntry } from './entry';
 import { firstPassport } from './people';
 import { addMinutes, instantToZoned, zonedToInstant } from './time';
@@ -31,6 +31,8 @@ export interface PrepTask {
   optional?: boolean;
   /** The date behind the problem, or the known expiry date. */
   date?: LocalDate;
+  /** For the passport task: months it must have left at the start, from the destinations' rules. */
+  months?: number;
   /** For the visa task: the countries, passports and checked rules. */
   entry?: TripEntry;
   /** When the reminders for an open task go off, in time order. */
@@ -92,14 +94,14 @@ function nextEvening(from: Date, timeZone: string, evening: string): Date {
  * the plan doesn't move every time the app opens. A trip booked later than
  * the first reminder day gets it the evening after it was added.
  */
-function reminderTimes(trip: Trip, kind: PrepKind): { times: Date[]; timeZone: string } {
+function reminderTimes(trip: Trip, kind: PrepKind, days: number[] = REMIND_DAYS[kind]): { times: Date[]; timeZone: string } {
   const start = travelStart(trip);
   if (!start) return { times: [], timeZone: 'UTC' };
   const added = new Date(trip.createdAt);
   const latest = addMinutes(start.at, -12 * 60);
   const times: Date[] = [];
-  for (const days of REMIND_DAYS[kind]) {
-    let at = zonedToInstant(`${daysBefore(start.local, days)}T${start.evening}`, start.timeZone);
+  for (const d of days) {
+    let at = zonedToInstant(`${daysBefore(start.local, d)}T${start.evening}`, start.timeZone);
     if (at.getTime() < added.getTime()) at = nextEvening(addMinutes(added, 60), start.timeZone, start.evening);
     if (at.getTime() <= latest.getTime() && !times.some((t) => t.getTime() === at.getTime())) times.push(at);
   }
@@ -127,6 +129,17 @@ export function shortDate(date: LocalDate): string {
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** "6 months", "1 month". */
+export function monthsText(months: number): string {
+  return `${months} month${months === 1 ? '' : 's'}`;
+}
+
+/** What the passport needs, as a sentence, for the passport task. */
+export function passportRuleText(months = PASSPORT_MONTHS): string {
+  if (months === PASSPORT_MONTHS) return 'Many countries want 6 months left when you arrive.';
+  return months > 0 ? `This trip needs ${monthsText(months)} left when you arrive.` : 'This trip needs it valid for your whole stay.';
+}
+
 export function addMonths(date: LocalDate, months: number): LocalDate {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1 + months, d)).toISOString().slice(0, 10);
@@ -135,8 +148,8 @@ export function addMonths(date: LocalDate, months: number): LocalDate {
 export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
   const tasks: PrepTask[] = [];
   const dates = tripDates(trip);
-  const task = (kind: PrepKind, title: string, status: PrepTask['status'], extra: Partial<PrepTask> = {}): PrepTask => {
-    const r = reminderTimes(trip, kind);
+  const task = (kind: PrepKind, title: string, status: PrepTask['status'], extra: Partial<PrepTask> = {}, days?: number[]): PrepTask => {
+    const r = reminderTimes(trip, kind, days);
     return { kind, title, status, remindAt: r.times, timeZone: r.timeZone, ...extra };
   };
 
@@ -163,18 +176,28 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
     const entry = tripEntry(trip, prefs);
     const unanswered = entryStatus(entry) === 'clear' ? 'covered' : 'todo';
     tasks.push(
-      task('visa', 'Visa and entry rules', visaShort ? 'todo' : (trip.prep?.visa ?? unanswered), {
-        date: trip.visaExpires,
-        entry,
-        ...(visaShort && { problem: 'visaExpires' as const }),
-      }),
+      task(
+        'visa',
+        'Visa and entry rules',
+        visaShort ? 'todo' : (trip.prep?.visa ?? unanswered),
+        {
+          date: trip.visaExpires,
+          entry,
+          ...(visaShort && { problem: 'visaExpires' as const }),
+        },
+        visaShort ? undefined : visaDays(entry),
+      ),
     );
 
     // Passport: fine with 6 months left at the start; otherwise worth a check.
     // The passport that runs out first among the people going.
     const first = firstPassport(trip, prefs);
     const expires = first?.date;
-    const short = !!expires && !!dates && expires < addMonths(dates.start, PASSPORT_MONTHS);
+    // The strictest rule among the destinations, when StashCall knows them all.
+    const ruled = entry.checks.length > 0 && entry.checks.every((c) => c.rule) ? entry.checks.map((c) => c.rule!.passportMonths) : [];
+    const months = ruled.length > 0 ? Math.max(...ruled) : PASSPORT_MONTHS;
+    // "Valid for the whole stay" (0 months) means past the last day.
+    const short = !!expires && !!dates && expires < (months > 0 ? addMonths(dates.start, months) : dates.end);
     // An answer covers the passport it was given for. If someone else's now
     // runs out first (a new traveller, a new date), ask again.
     const answered = trip.passportCheckedFor === undefined || trip.passportCheckedFor === passportKey(first)
@@ -186,6 +209,7 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
         date: expires,
         whose: first?.name,
         whoseId: first?.personId,
+        months,
         ...(short && { problem: 'passportShort' as const }),
         // Only nag when we know there's a problem; an unknown date just shows on the card.
         ...(!short && { remindAt: [] }),
@@ -193,6 +217,19 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
     );
   }
   return tasks;
+}
+
+/**
+ * When to remind about a visa StashCall knows is needed: when the slowest
+ * one should be started, then again about a third of that time later,
+ * at least a week before. Unknown: the usual 6 weeks and 10 days.
+ */
+function visaDays(entry: TripEntry): number[] | undefined {
+  const leads = entry.checks.filter(needsApplying).map((c) => c.rule!.apply?.leadDays ?? 0);
+  if (leads.length === 0) return undefined;
+  const lead = Math.max(...leads);
+  const again = Math.max(7, Math.round(lead / 3));
+  return again < lead ? [lead, again] : [lead];
 }
 
 /** Which passport an answer was about: whose, and its date. */
