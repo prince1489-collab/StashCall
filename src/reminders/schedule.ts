@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import { Linking, Platform } from 'react-native';
 
 import type { PlannedReminder } from './plan';
+import { alarmProblem, type AlarmProblem } from './alarmHealth';
 
 // Android fixes a channel's sound and importance when it's first created, so
 // alarm-style reminders need a new channel id.
@@ -88,6 +89,16 @@ export async function openAlarmSoundSettings(packageName: string): Promise<void>
     ]);
   } catch {
     await Linking.openSettings();
+  }
+}
+
+/** Whether the Travel alarms channel can still ring (Android only; undefined elsewhere). */
+export async function alarmChannelProblem(): Promise<AlarmProblem | undefined> {
+  if (Platform.OS !== 'android') return undefined;
+  try {
+    return alarmProblem(await Notifications.getNotificationChannelAsync(CHANNEL));
+  } catch {
+    return undefined;
   }
 }
 

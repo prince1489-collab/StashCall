@@ -6,12 +6,15 @@ import { useAppData } from '../state/AppData';
 import { planAllReminders } from './plan';
 import { latestOnly } from './serial';
 import type { PermissionState } from './schedule';
-import { getPermission, hasExactAlarms, requestExactAlarms, requestPermission, syncReminders } from './schedule';
+import { alarmChannelProblem, getPermission, hasExactAlarms, requestExactAlarms, requestPermission, syncReminders } from './schedule';
+import type { AlarmProblem } from './alarmHealth';
 
 interface RemindersContext {
   permission: PermissionState;
   /** False only on Android when exact alarms are off (reminders may be late). */
   exact: boolean;
+  /** Set when the Travel alarms channel has been turned off or silenced in Android settings. */
+  alarm?: AlarmProblem;
   /** How many reminders are scheduled on the phone right now. */
   scheduled: number;
   askPermission: () => Promise<PermissionState>;
@@ -30,6 +33,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   const { data, ready } = useAppData();
   const [permission, setPermission] = useState<PermissionState>('undetermined');
   const [exact, setExact] = useState(true);
+  const [alarm, setAlarm] = useState<AlarmProblem | undefined>();
   const [scheduled, setScheduled] = useState(0);
   const [tick, setTick] = useState(0);
 
@@ -40,9 +44,10 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   const sync = useCallback(
     () =>
       queue(async () => {
-        const [perm, ex] = await Promise.all([getPermission(), hasExactAlarms()]);
+        const [perm, ex, al] = await Promise.all([getPermission(), hasExactAlarms(), alarmChannelProblem()]);
         setPermission(perm);
         setExact(ex);
+        setAlarm(al);
         const now = new Date();
         const plan = planAllReminders(data, now);
         setScheduled(await syncReminders(plan, data.trips.map((t) => t.id)));
@@ -74,8 +79,8 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ permission, exact, scheduled, askPermission, askExact }),
-    [permission, exact, scheduled, askPermission, askExact],
+    () => ({ permission, exact, alarm, scheduled, askPermission, askExact }),
+    [permission, exact, alarm, scheduled, askPermission, askExact],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

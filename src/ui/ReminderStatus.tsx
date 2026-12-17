@@ -1,13 +1,15 @@
 import Constants from 'expo-constants';
 import { Alert, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
+import { ALARM_PROBLEM_TEXT } from '../reminders/alarmHealth';
 import { useReminders } from '../reminders/Reminders';
 import { openAlarmSoundSettings, sendTestReminder } from '../reminders/schedule';
 import { colors, space } from './theme';
 
 /** Shows whether reminders are set, fixes permission problems, and offers a test. */
 export function ReminderStatus({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
-  const { permission, exact, scheduled, askPermission, askExact } = useReminders();
+  const { permission, exact, alarm, scheduled, askPermission, askExact } = useReminders();
+  const openAlarmSettings = () => openAlarmSoundSettings(Constants.expoConfig?.android?.package ?? 'com.stashcall.app');
 
   const test = async () => {
     const ok = await sendTestReminder('This is what your travel reminders look like. You can close the app now.');
@@ -42,6 +44,24 @@ export function ReminderStatus({ problemsOnly = false }: { problemsOnly?: boolea
     );
   }
 
+  // The alarm channel was turned off or silenced in Android settings.
+  if (alarm) {
+    return (
+      <View style={[styles.card, styles.warnCard]}>
+        <Text style={styles.title}>{ALARM_PROBLEM_TEXT[alarm].title}</Text>
+        <Text style={styles.text}>{ALARM_PROBLEM_TEXT[alarm].text}</Text>
+        <Text style={styles.link} accessibilityRole="button" onPress={openAlarmSettings}>
+          Open alarm settings
+        </Text>
+        {!problemsOnly ? (
+          <Text style={styles.link} accessibilityRole="button" onPress={test}>
+            Send a test reminder
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
+
   // Today only speaks up when reminders might not arrive.
   if (problemsOnly && exact) return null;
 
@@ -65,7 +85,7 @@ export function ReminderStatus({ problemsOnly = false }: { problemsOnly?: boolea
         <Text
           style={styles.link}
           accessibilityRole="button"
-          onPress={() => openAlarmSoundSettings(Constants.expoConfig?.android?.package ?? 'com.stashcall.app')}
+          onPress={openAlarmSettings}
         >
           Reminder sound settings
         </Text>
