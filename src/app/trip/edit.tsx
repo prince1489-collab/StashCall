@@ -13,7 +13,8 @@ import { buildTimeline, defaultFlight } from '../../domain/timeline';
 import { autoTripName, isAutoName } from '../../domain/trips';
 import { journeyFlights, namedOn, sortJourneys } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
-import type { FlightLeg, HotelCheckout, Ticket, Trip } from '../../domain/types';
+import type { FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
+import { blankStop, checkoutStop, stopName, withReadStops } from '../../domain/stops';
 import { deletePhoto, pickTickets } from '../../storage/photos';
 import { newId } from '../../storage/store';
 import { readProblem, readTicket } from '../../tickets/readTicket';
@@ -114,6 +115,17 @@ export default function EditTrip() {
   );
   const [hasCheckout, setHasCheckout] = useState(!!existing?.checkout);
   const [checkout, setCheckout] = useState<HotelCheckout>(existing?.checkout ?? newCheckout());
+  // Further stops on a multi-stop trip: the same for everyone going.
+  const [stops, setStops] = useState<Stop[]>(existing?.stops ?? []);
+  const setStop = (id: string, patch: Partial<Stop>) => setStops((all) => all.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  const addStop = () =>
+    setStops((all) => {
+      const last = all[all.length - 1];
+      const before = last
+        ? { flight: last.flight, checkout: last.checkout }
+        : { flight: hasFlight ? flight : undefined, checkout: hasCheckout ? checkout : undefined };
+      return [...all, blankStop(newId(), before, defaultFlight, deviceZone())];
+    });
   const [hasReturn, setHasReturn] = useState(!!startFlights?.returnFlight);
   const [returnFlight, setReturnFlight] = useState<FlightLeg>(
     startFlights?.returnFlight ?? existing?.returnFlight ?? defaultFlight(localDaysFromNow(14, 10), deviceZone(), true),
@@ -211,6 +223,21 @@ export default function EditTrip() {
   const hotelCheckout = (proposed: HotelCheckout, newFlight: boolean): HotelCheckout =>
     existing && !newFlight ? withHotelCheckout(existing, proposed.checkout, data.meId).checkout! : proposed;
 
+  /**
+   * A hotel booking's checkout on a later stop: the time from the booking,
+   * the zone of the airport the stop's flight lands at, the stop's own
+   * sweep setting if it had one.
+   */
+  const putStopCheckout = (stopId: string, proposed: HotelCheckout) =>
+    setStops((all) =>
+      all.map((x) => {
+        if (x.id !== stopId) return x;
+        const code = x.flight?.destination;
+        const zone = (code && AIRPORTS[code]?.timeZone) || proposed.timeZone;
+        return { ...x, checkout: { ...x.checkout, ...proposed, sweepMinutesBefore: x.checkout?.sweepMinutesBefore ?? proposed.sweepMinutesBefore, timeZone: zone, timeZoneConfirmed: !!code } };
+      }),
+    );
+
   /** `problem` says why nothing was read, when the reader itself failed. */
   const applyTicket = (d: TicketDetails, problem?: string) => {
     if (!hasTripDetails(d)) {
@@ -252,7 +279,14 @@ export default function EditTrip() {
       // but keep a flight the user typed or read from an earlier screenshot.
       setHasFlight(false);
     }
-    if (draft.checkout) {
+    // A hotel booking for a later stop on a multi-stop trip goes with that stop.
+    const laterStop =
+      draft.checkout && !draft.flight && stops.length > 0
+        ? checkoutStop({ flight: hasFlight ? flight : undefined, stops, returnFlight: hasReturn ? returnFlight : undefined }, draft.checkout.checkout)
+        : undefined;
+    if (draft.checkout && laterStop) {
+      putStopCheckout(laterStop, draft.checkout);
+    } else if (draft.checkout) {
       setHasCheckout(true);
       setCheckout(hotelCheckout(draft.checkout, !!draft.flight));
     }
@@ -329,7 +363,21 @@ export default function EditTrip() {
         s.flight = undefined;
       }
     }
-    const withCheckout = useful.find((d) => d.checkout);
+    const checkouts = useful.filter((d) => d.checkout);
+    const withCheckout = checkouts[0];
+    // Journeys in between (Delhi → Jaipur, after flying to Delhi) become stops.
+    const nextStops = s.between.length > 0 ? withReadStops(stops, s.between, newId) : stops;
+    if (s.between.length > 0) setStops(nextStops);
+    // Each hotel booking goes with the stay its checkout falls in.
+    const shape = { flight: s.flight ?? (hasFlight ? flight : undefined), stops: nextStops, returnFlight: s.returnFlight ?? (hasReturn ? returnFlight : undefined) };
+    const firstCheckout = nextStops.length > 0 ? checkouts.find((d) => !checkoutStop(shape, d.checkout!)) : withCheckout;
+    if (nextStops.length > 0) {
+      for (const d of checkouts) {
+        const at = checkoutStop(shape, d.checkout!);
+        if (!at) continue;
+        putStopCheckout(at, draftFromTicket(d, deviceZone()).checkout!);
+      }
+    }
     setName((n) => n.trim() || draftFromTicket(useful[0], deviceZone()).name);
     if (s.flight) {
       fromTicket.current.flight = true;
@@ -340,9 +388,9 @@ export default function EditTrip() {
       // Hotel bookings only: drop the blank form's made-up flight.
       setHasFlight(false);
     }
-    if (withCheckout) {
+    if (firstCheckout) {
       setHasCheckout(true);
-      setCheckout(hotelCheckout(draftFromTicket(withCheckout, deviceZone()).checkout!, !!s.flight));
+      setCheckout(hotelCheckout(draftFromTicket(firstCheckout, deviceZone()).checkout!, !!s.flight));
     }
     if (s.returnFlight) {
       fromTicket.current.returnFlight = true;
@@ -353,9 +401,10 @@ export default function EditTrip() {
       [f.airport, ...(f.connections ?? []).map((c) => c.airport), f.destination].filter((x, i, a) => x && x !== a[i - 1]).join(' → ');
     const parts = [
       s.flight && `there ${route(s.flight)}`,
+      ...s.between.map((b) => `on ${route(b)}`),
       s.returnFlight && `home ${route(s.returnFlight)}`,
     ].filter(Boolean);
-    const between = s.between.length > 0 ? ` ${s.between.length === 1 ? 'One flight' : `${s.between.length} flights`} in between can't be planned yet.` : '';
+    const between = s.between.length > 0 ? ` The ${s.between.length === 1 ? 'flight' : 'flights'} in between ${s.between.length === 1 ? 'is a stop' : 'are stops'} below; add each hotel's checkout there.` : '';
     setReadNote(`Read ${useful.length} bookings: ${parts.join(', ')}.${between} Check the times before saving.`);
   };
 
@@ -394,9 +443,10 @@ export default function EditTrip() {
   const draft = {
     flight: hasFlight ? flight : undefined,
     checkout: hasCheckout ? checkout : undefined,
+    stops: stops.length > 0 ? stops : undefined,
     returnFlight: hasReturn ? returnFlight : undefined,
   };
-  const preview = useMemo(() => buildTimeline(draft), [hasFlight, flight, hasCheckout, checkout, hasReturn, returnFlight]); // eslint-disable-line react-hooks/exhaustive-deps
+  const preview = useMemo(() => buildTimeline(draft), [hasFlight, flight, hasCheckout, checkout, stops, hasReturn, returnFlight]); // eslint-disable-line react-hooks/exhaustive-deps
   const setR = (patch: Partial<FlightLeg>) => setReturnFlight((f) => ({ ...f, ...patch }));
 
   const setF = (patch: Partial<FlightLeg>) => {
@@ -422,6 +472,12 @@ export default function EditTrip() {
   const zoneUnset = hasCheckout && hasFlight && flight.international && !checkout.timeZoneConfirmed;
   // Same for the flight home: it leaves from wherever you are staying.
   const returnZoneUnset = hasReturn && hasFlight && flight.international && !returnFlight.timeZoneConfirmed;
+  // Each stop abroad: where its flight leaves from, and where its hotel is.
+  const abroad = hasFlight && flight.international;
+  const stopZoneUnset = (s: Stop) => abroad && ((!!s.flight && !s.flight.timeZoneConfirmed) || (!!s.checkout && !s.checkout.timeZoneConfirmed));
+  const stopsUnset = stops.filter(stopZoneUnset);
+  const stopsZoneAlert = () =>
+    Alert.alert('Choose the time zones for each stop', 'Pick where each stop’s flight leaves from and where its hotel is, so those reminders arrive on time.');
 
   /** Flights for the people picked; the rest of the trip (name, who's going, checkout) as for everyone. */
   const savePerson = async () => {
@@ -437,6 +493,7 @@ export default function EditTrip() {
       Alert.alert('Where do you fly home from?', 'Pick the time zone of the flight home, so those reminders arrive on time.');
       return;
     }
+    if (stopsUnset.length > 0) return stopsZoneAlert();
     const tripId = currentTrip.id;
     saved.current = true;
     const out = hasFlight ? flight : undefined;
@@ -448,6 +505,7 @@ export default function EditTrip() {
         ...t,
         name: name.trim() || t.name,
         checkout: hasCheckout ? checkout : undefined,
+        stops: stops.length > 0 ? stops : undefined,
         travellerIds: data.owners.length > 0 && data.owners.some((p) => !going.includes(p.id)) ? going : undefined,
       });
       let next = { ...d, trips: d.trips.map((t) => (t.id === tripId ? shared(t) : t)) };
@@ -473,7 +531,7 @@ export default function EditTrip() {
 
   const save = async () => {
     if (personMode) return savePerson();
-    if (!hasFlight && !hasCheckout && !hasReturn) {
+    if (!hasFlight && !hasCheckout && !hasReturn && !stops.some((s) => s.flight || s.checkout)) {
       Alert.alert('Add a flight or a hotel checkout', 'StashCall needs at least one time to plan around.');
       return;
     }
@@ -488,6 +546,7 @@ export default function EditTrip() {
       );
       return;
     }
+    if (stopsUnset.length > 0) return stopsZoneAlert();
     const trip: Trip = {
       // Keep everything else the trip holds (insurance and visa answers,
       // document photos, visa expiry); the fields below are what this form edits.
@@ -496,6 +555,7 @@ export default function EditTrip() {
       name: name.trim() || 'My trip',
       flight: draft.flight,
       checkout: draft.checkout,
+      stops: draft.stops,
       returnFlight: draft.returnFlight,
       // A new trip starts with every saved item; the Items tab can take some off.
       itemIds: existing?.itemIds ?? savedItems(data.items).map((i) => i.id),
@@ -714,7 +774,7 @@ export default function EditTrip() {
         ) : null}
       </Section>
 
-      <Section title="Hotel checkout">
+      <Section title={stops.length > 0 ? `Hotel checkout${hasFlight && flight.destination ? `, ${AIRPORTS[flight.destination]?.city ?? flight.destination}` : ', first stop'}` : 'Hotel checkout'}>
         <SwitchRow
           label="Remind me before checkout"
           hint="A room sweep for your items"
@@ -742,6 +802,22 @@ export default function EditTrip() {
           </>
         ) : null}
       </Section>
+
+      {stops.map((s, i) => (
+        <StopSection
+          key={s.id}
+          stop={s}
+          index={i}
+          where={stopName(s, i, draft)}
+          abroad={abroad}
+          onChange={(patch) => setStop(s.id, patch)}
+          onRemove={() => setStops((all) => all.filter((x) => x.id !== s.id))}
+        />
+      ))}
+      <Text style={styles.addStop} onPress={addStop} accessibilityRole="button">
+        + Add a stop
+      </Text>
+      <Text style={styles.addStopHint}>Going on somewhere else before home? Each stop gets its own flight and hotel.</Text>
 
       <Section title="Flight home">
         <SwitchRow
@@ -794,11 +870,13 @@ export default function EditTrip() {
           {returnZoneUnset ? (
             <Text style={styles.warn}>Your flight home will show once you choose where you fly home from.</Text>
           ) : null}
+          {stopsUnset.length > 0 ? <Text style={styles.warn}>Each stop will show once you choose its time zones.</Text> : null}
           <Timeline
             steps={preview.filter(
               (s) =>
                 !(zoneUnset && (s.kind === 'sweep' || s.kind === 'checkout')) &&
-                !(returnZoneUnset && ['returnPack', 'returnWake', 'returnLeaveCheck', 'returnLeave', 'returnAirport', 'returnTakeoff'].includes(s.kind)),
+                !(returnZoneUnset && ['returnPack', 'returnWake', 'returnLeaveCheck', 'returnLeave', 'returnAirport', 'returnTakeoff'].includes(s.kind)) &&
+                !(s.stop && stopsUnset.some((x) => x.id === s.stop)),
             )}
           />
         </View>
@@ -811,6 +889,113 @@ export default function EditTrip() {
         </Text>
       ) : null}
     </ScrollView>
+  );
+}
+
+/**
+ * A further stop on a multi-stop trip: the flight there, planned from the
+ * hotel before it like the flight home, then its own hotel checkout.
+ */
+function StopSection({
+  stop,
+  index,
+  where,
+  abroad,
+  onChange,
+  onRemove,
+}: {
+  stop: Stop;
+  index: number;
+  /** "Jaipur", or the hotel's name. */
+  where: string;
+  abroad: boolean;
+  onChange: (patch: Partial<Stop>) => void;
+  onRemove: () => void;
+}) {
+  const f = stop.flight;
+  const setF = (patch: Partial<FlightLeg>) => f && onChange({ flight: { ...f, ...patch } });
+  const c = stop.checkout;
+  const setC = (patch: Partial<HotelCheckout>) => c && onChange({ checkout: { ...c, ...patch } });
+  // Where the hotel is: where the flight lands, when known.
+  const landZone = (f?.destination && AIRPORTS[f.destination]?.timeZone) || f?.timeZone || deviceZone();
+  const startFlight = () =>
+    onChange({ flight: defaultFlight(`${(c?.checkout ?? localDaysFromNow(9, 10)).slice(0, 10)}T10:00`, c?.timeZone ?? deviceZone(), abroad) });
+  const startCheckout = () =>
+    onChange({
+      checkout: {
+        checkout: `${(f?.lands ?? f?.departure ?? localDaysFromNow(11, 11)).slice(0, 10)}T11:00`,
+        timeZone: landZone,
+        timeZoneConfirmed: !!f?.destination,
+        sweepMinutesBefore: DEFAULTS.sweepMinutesBefore,
+      },
+    });
+  return (
+    <Section title={where === `Stop ${index + 2}` ? where : `Stop ${index + 2}: ${where}`}>
+      <SwitchRow
+        label="Flying there"
+        hint="Off for a train or a drive"
+        value={!!f}
+        onChange={(on) => (on ? startFlight() : onChange({ flight: undefined }))}
+      />
+      {f ? (
+        <>
+          <DateTimeRow
+            label="Departs"
+            hint={f.airport ? `${f.airport}, ${zoneLabel(f.timeZone)} time` : undefined}
+            value={f.departure}
+            onChange={(departure) => setF({ departure })}
+          />
+          <FlightNumberRow key={`stop-${stop.id}`} leg={f} onChange={setF} onFound={(d) => onChange({ flight: { ...withLookup(f, d), timeZoneConfirmed: true } })} />
+          <Connections leg={f} onChange={(connections) => setF({ connections })} />
+          <ZoneRow
+            label="Flying from"
+            hint="The time zone of that airport"
+            title="Flying from"
+            value={f.timeZone}
+            unset={abroad && !f.timeZoneConfirmed}
+            onChange={(timeZone) => setF({ timeZone, timeZoneConfirmed: true })}
+          />
+          <MinutesStepper label="Hotel to airport" value={f.travelMinutes} onChange={(travelMinutes) => setF({ travelMinutes })} min={15} />
+          <MinutesStepper
+            label="At the airport early"
+            hint="Before departure"
+            value={f.bufferMinutes}
+            onChange={(bufferMinutes) => setF({ bufferMinutes })}
+            min={30}
+          />
+          <Landing leg={f} place="hotel" onChange={setF} />
+        </>
+      ) : null}
+      <SwitchRow
+        label="Remind me before checkout"
+        hint="A room sweep for your items"
+        value={!!c}
+        onChange={(on) => (on ? startCheckout() : onChange({ checkout: undefined }))}
+      />
+      {c ? (
+        <>
+          <DateTimeRow label="Checkout" value={c.checkout} onChange={(checkout) => setC({ checkout })} />
+          <ZoneRow
+            label="Hotel time zone"
+            hint="Where the hotel is, not where you are now"
+            value={c.timeZone}
+            unset={abroad && !c.timeZoneConfirmed}
+            onChange={(timeZone) => setC({ timeZone, timeZoneConfirmed: true })}
+          />
+          <MinutesStepper
+            label="Sweep the room"
+            hint="Before checkout"
+            value={c.sweepMinutesBefore}
+            onChange={(sweepMinutesBefore) => setC({ sweepMinutesBefore })}
+            min={15}
+            max={180}
+          />
+        </>
+      ) : null}
+      <Text style={styles.removeStop} onPress={onRemove} accessibilityRole="button">
+        Remove this stop
+      </Text>
+    </Section>
   );
 }
 
@@ -912,6 +1097,9 @@ function Connections({ leg, onChange }: { leg: FlightLeg; onChange: (c: FlightLe
 }
 
 const styles = StyleSheet.create({
+  addStop: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.s, marginTop: space.s },
+  addStopHint: { fontSize: 13, color: colors.muted, marginBottom: space.l },
+  removeStop: { fontSize: 15, color: colors.danger, fontWeight: '600', paddingHorizontal: space.l, paddingVertical: space.m },
   addLanding: { fontSize: 15, color: colors.accent, fontWeight: "600", paddingHorizontal: space.l, paddingVertical: space.m },
   connections: { paddingHorizontal: space.l, paddingBottom: space.m, gap: space.s },
   connection: { flexDirection: 'row', alignItems: 'center', gap: space.m },

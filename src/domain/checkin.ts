@@ -27,6 +27,10 @@ export interface CheckIn {
   flightNumbers: string[];
   url?: string;
   home: boolean;
+  /** On a multi-stop trip, the stop this journey flies on to. */
+  stop?: string;
+  /** The journey it's for. */
+  leg: FlightLeg;
 }
 
 const codeOf = (n: string) => n.slice(0, 2).toUpperCase();
@@ -37,8 +41,12 @@ const codeOf = (n: string) => n.slice(0, 2).toUpperCase();
  * home are one reminder, at the earlier opening. Flights with no number
  * are skipped, since we can't tell the airline.
  */
-export function checkIns(trip: Pick<Trip, 'flight' | 'returnFlight'>): CheckIn[] {
-  return [...journeyCheckIns(trip.flight, false), ...journeyCheckIns(trip.returnFlight, true)].sort((a, b) => a.at.getTime() - b.at.getTime());
+export function checkIns(trip: Pick<Trip, 'flight' | 'returnFlight' | 'stops'>): CheckIn[] {
+  return [
+    ...journeyCheckIns(trip.flight, false),
+    ...(trip.stops ?? []).flatMap((s) => journeyCheckIns(s.flight, false).map((c) => ({ ...c, stop: s.id }))),
+    ...journeyCheckIns(trip.returnFlight, true),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
 /** When check-in opens for each airline on one journey. */
@@ -56,7 +64,7 @@ export function journeyCheckIns(f: FlightLeg | undefined, home = false): CheckIn
         had.flightNumbers.push(x.flightNumber!);
         if (opens < had.at) had.at = opens;
       } else {
-        byCode.set(code, { at: opens, airline: known?.name ?? code, flightNumbers: [x.flightNumber!], url: known?.url, home });
+        byCode.set(code, { at: opens, airline: known?.name ?? code, flightNumbers: [x.flightNumber!], url: known?.url, home, leg: f });
       }
     }
     return [...byCode.values()];

@@ -1,9 +1,10 @@
 import { AIRPORTS } from './airports';
 import { livePlan } from './live';
+import { planJourneys } from './stops';
 import { buildTimeline } from './timeline';
 import { timeLabel, zonedToInstant } from './time';
 import { withTraffic, type TrafficCheck } from './traffic';
-import type { FlightLeg, Trip } from './types';
+import type { FlightLeg, StepKind, Trip } from './types';
 
 /**
  * One alert when the time to leave for the airport moves, whatever moved it:
@@ -28,7 +29,7 @@ function plan(trip: Trip, meId: string | undefined, traffic: Record<string, Traf
   return withTraffic(livePlan(trip, meId), traffic, now);
 }
 
-const leaveAt = (t: Trip, kind: 'leave' | 'returnLeave') => buildTimeline(t).find((s) => s.kind === kind);
+const leaveAt = (t: Trip, kind: StepKind, stop?: string) => buildTimeline(t).find((s) => s.kind === kind && s.stop === stop);
 
 function reasons(before: FlightLeg | undefined, after: FlightLeg): string[] {
   const out: string[] = [];
@@ -59,16 +60,18 @@ export function leaveNews(
     // The trip as it is now, with what was known live before.
     const a = plan(trip, meId, after.traffic, now);
     const b = plan({ ...trip, live: was.live }, meId, before.traffic, now);
-    for (const [kind, leg] of [['leave', 'flight'], ['returnLeave', 'returnFlight']] as const) {
-      const s = leaveAt(a, kind);
-      const p = leaveAt(b, kind);
-      if (!s || !p || !a[leg]) continue;
+    // Each journey: there, on to each stop, home. The same journeys before and after, by key.
+    const beforeLegs = new Map(planJourneys(b).map((j) => [j.key, j.leg]));
+    for (const j of planJourneys(a)) {
+      const s = leaveAt(a, j.leaveKind, j.stopId);
+      const p = leaveAt(b, j.leaveKind, j.stopId);
+      if (!s || !p) continue;
       const moved = Math.round((s.at.getTime() - p.at.getTime()) / MIN);
       const ahead = s.at.getTime() - now.getTime();
       if (Math.abs(moved) < MOVED || ahead <= 0 || ahead > 24 * 60 * MIN) continue;
-      const why = reasons(b[leg], a[leg]!);
+      const why = reasons(beforeLegs.get(j.key), j.leg);
       const lead = `Leave for the airport at ${s.localTime}, ${mins(Math.abs(moved))} ${moved < 0 ? 'earlier' : 'later'} than before.`;
-      out.push({ tripId: trip.id, flight: a[leg]!.flightNumber, text: [lead, ...why].join(' ') });
+      out.push({ tripId: trip.id, flight: j.leg.flightNumber, text: [lead, ...why].join(' ') });
     }
   }
   return out;

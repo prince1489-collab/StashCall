@@ -1,5 +1,6 @@
 import type { FlightDetails, TicketDetails } from './ticketParse';
 import { zonedToInstant } from './time';
+import { mapStopFlights } from './stops';
 import type { FlightLeg, Trip } from './types';
 
 /**
@@ -40,7 +41,7 @@ export function fillLandings(trip: Trip, readings: TicketDetails[]): Trip | unde
     if (next !== leg) changed = true;
     return next as T;
   };
-  const next: Trip = { ...trip, flight: fill(trip.flight), returnFlight: fill(trip.returnFlight) };
+  const next: Trip = { ...mapStopFlights(trip, fill), flight: fill(trip.flight), returnFlight: fill(trip.returnFlight) };
   if (trip.personFlights) {
     next.personFlights = Object.fromEntries(
       Object.entries(trip.personFlights).map(([id, p]) => [id, { ...p, flight: fill(p.flight), returnFlight: fill(p.returnFlight) }]),
@@ -55,7 +56,7 @@ export function fillLandings(trip: Trip, readings: TicketDetails[]): Trip | unde
  * (A flight in the air counts: that's when the ride from the airport matters.)
  */
 export function needsLandings(trip: Trip, now: Date = new Date()): boolean {
-  const legs = [trip.flight, trip.returnFlight, ...Object.values(trip.personFlights ?? {}).flatMap((p) => [p.flight, p.returnFlight])];
+  const legs = [trip.flight, trip.returnFlight, ...(trip.stops ?? []).map((s) => s.flight), ...Object.values(trip.personFlights ?? {}).flatMap((p) => [p.flight, p.returnFlight])];
   return legs.some((l) => {
     if (!l) return false;
     const cs = l.connections ?? [];

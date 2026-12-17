@@ -38,8 +38,10 @@ type Leg = FlightLeg | null | undefined;
 /**
  * The trip with the hotel's drive times: from each landing airport to the
  * hotel, and from the hotel to each airport on the way home, for everyone.
+ * On a multi-stop trip, `stopId` names the stop whose hotel this is: the
+ * flight there lands for it, and the next flight on (or home) leaves from it.
  */
-export function withStayTimes(trip: Trip, stay: Place): { trip: Trip; changes: DriveChange[] } {
+export function withStayTimes(trip: Trip, stay: Place, stopId?: string): { trip: Trip; changes: DriveChange[] } {
   const changes: DriveChange[] = [];
   const note = (code: string, minutes: number) => {
     if (!changes.some((c) => c.airport === code)) changes.push({ airport: code, minutes });
@@ -58,10 +60,25 @@ export function withStayTimes(trip: Trip, stay: Place): { trip: Trip; changes: D
     note(f.airport!, minutes);
     return { ...f, travelMinutes: minutes };
   };
-  const next: Trip = { ...trip, flight: there(trip.flight), returnFlight: back(trip.returnFlight) };
-  if (trip.personFlights) {
+  const stops = trip.stops ?? [];
+  const k = stopId ? stops.findIndex((s) => s.id === stopId) : -1;
+  if (stopId && k < 0) return { trip, changes };
+  const last = k === stops.length - 1;
+  const leaving = stops[k + 1];
+  const next: Trip = {
+    ...trip,
+    ...(k < 0 && { flight: there(trip.flight) }),
+    ...(last && { returnFlight: back(trip.returnFlight) }),
+    ...(stops.length > 0 && {
+      stops: stops.map((s, i) => (i === k ? { ...s, flight: there(s.flight) } : s === leaving ? { ...s, flight: back(s.flight) } : s)),
+    }),
+  };
+  if (trip.personFlights && (k < 0 || last)) {
     next.personFlights = Object.fromEntries(
-      Object.entries(trip.personFlights).map(([id, p]) => [id, { ...p, flight: there(p.flight), returnFlight: back(p.returnFlight) }]),
+      Object.entries(trip.personFlights).map(([id, p]) => [
+        id,
+        { ...p, ...(k < 0 && { flight: there(p.flight) }), ...(last && { returnFlight: back(p.returnFlight) }) },
+      ]),
     );
   }
   return { trip: next, changes };

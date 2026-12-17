@@ -2,6 +2,7 @@ import { AIRPORTS } from './airports';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
 import { EXIT_MINUTES } from './timeline';
 import { mapsLink } from './places';
+import { lastStay, stayBefore } from './stops';
 import type { Place } from './places';
 import type { FlightLeg, TimelineStep, Trip } from './types';
 
@@ -215,6 +216,8 @@ export function trafficUrl(code: string, terminal?: string): string {
 export interface Places {
   home?: Place;
   stay?: Place;
+  /** On a multi-stop trip, the hotel a flight on goes to. */
+  next?: Place;
 }
 
 /**
@@ -225,31 +228,40 @@ export interface Places {
 export function stepAction(
   s: TimelineStep,
   steps: TimelineStep[],
-  plan: Pick<Trip, 'flight' | 'returnFlight'>,
+  plan: Pick<Trip, 'flight' | 'returnFlight' | 'stops' | 'stay'>,
   templates: { toAirport?: string; fromAirport?: string } | undefined,
   places: Places = {},
 ): { label: string; url: string } | undefined {
   const day = (d: Date, tz: string) => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz });
+  // Which journey a step is on: there, on to a stop, or home, with the
+  // places at each end. On a multi-stop trip each flight on leaves from the
+  // last hotel and goes to the next; the flight home leaves from the last.
+  const stops = plan.stops ?? [];
+  const i = s.stop ? stops.findIndex((x) => x.id === s.stop) : -1;
+  const journey =
+    i >= 0
+      ? { f: stops[i].flight, leaveKind: 'stopLeave' as const, from: i === 0 ? places.stay : stayBefore(plan, i), to: stops[i].stay, fromHotel: true, toHome: false }
+      : s.home
+        ? { f: plan.returnFlight, leaveKind: 'returnLeave' as const, from: stops.length ? lastStay(plan) : places.stay, to: places.home, fromHotel: true, toHome: true }
+        : { f: plan.flight, leaveKind: 'leave' as const, from: places.home, to: places.stay, fromHotel: false, toHome: false };
   if (s.kind === 'checkin') return s.link ? { label: 'Check in', url: s.link } : undefined;
-  if (s.kind === 'leave' || s.kind === 'returnLeave') {
-    const f = s.kind === 'returnLeave' ? plan.returnFlight : plan.flight;
+  if (s.kind === 'leave' || s.kind === 'returnLeave' || s.kind === 'stopLeave') {
+    const f = journey.f;
     return f?.airport ? { label: 'Check traffic', url: trafficUrl(f.airport, f.terminal) } : undefined;
   }
   if (s.kind === 'bookRide') {
     // Each journey's own booking step and leave time, even on the same day.
-    const home = !!s.home;
-    const leave = steps.find((x) => x.kind === (home ? 'returnLeave' : 'leave'));
-    const f = home ? plan.returnFlight : plan.flight;
+    const leave = steps.find((x) => x.kind === journey.leaveKind && x.stop === s.stop);
+    const f = journey.f;
     if (!f || !leave) return undefined;
-    const ride = rideTo(f, { day: day(leave.at, leave.timeZone), time: leave.localTime }, home ? 'hotel' : 'home', home ? places.stay : places.home);
+    const ride = rideTo(f, { day: day(leave.at, leave.timeZone), time: leave.localTime }, journey.fromHotel ? 'hotel' : 'home', journey.from);
     return { label: 'Message a driver', url: whatsappUrl(driverMessage(ride, templates?.toAirport)) };
   }
   if (s.kind === 'land') {
-    const home = !!s.home;
-    const f = home ? plan.returnFlight : plan.flight;
+    const f = journey.f;
     if (!f) return undefined;
     const pickup = addMinutes(s.at, EXIT_MINUTES);
-    const ride = rideFrom(f, { day: day(pickup, s.timeZone), time: timeLabel(pickup, s.timeZone) }, home ? 'home' : 'hotel', home ? places.home : places.stay);
+    const ride = rideFrom(f, { day: day(pickup, s.timeZone), time: timeLabel(pickup, s.timeZone) }, journey.toHome ? 'home' : 'hotel', journey.to);
     return ride ? { label: 'Message a driver', url: whatsappUrl(driverMessage(ride, templates?.fromAirport, true)) } : undefined;
   }
   return undefined;

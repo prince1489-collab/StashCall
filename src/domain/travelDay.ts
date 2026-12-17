@@ -8,7 +8,7 @@ import type { StepKind, TimelineStep } from './types';
  */
 
 /** Steps that happen days before (check-in, packing, booking a ride) aren't part of the day itself. */
-const BEFORE: StepKind[] = ['pack', 'returnPack', 'checkin', 'bookRide'];
+const BEFORE: StepKind[] = ['pack', 'returnPack', 'stopPack', 'checkin', 'bookRide'];
 const HOTEL: StepKind[] = ['sweep', 'checkout'];
 
 /** How long a step stays "now" after its time, unless it's ticked off. */
@@ -25,14 +25,13 @@ export interface TravelDay {
   steps: TimelineStep[];
 }
 
-/** The day's groups: the way there, the hotel checkout and the way home. */
+/** The day's groups: the way there, each hotel checkout, each flight on to a stop, and the way home. */
 function groups(steps: TimelineStep[]): TimelineStep[][] {
   const day = steps.filter((s) => !BEFORE.includes(s.kind));
-  return [
-    day.filter((s) => !s.home && !HOTEL.includes(s.kind)),
-    day.filter((s) => HOTEL.includes(s.kind)),
-    day.filter((s) => s.home),
-  ].filter((g) => g.length > 0);
+  const key = (s: TimelineStep) => (HOTEL.includes(s.kind) ? `hotel:${s.stop ?? ''}` : s.stop ? `stop:${s.stop}` : s.home ? 'home' : 'out');
+  const out = new Map<string, TimelineStep[]>();
+  for (const s of day) out.set(key(s), [...(out.get(key(s)) ?? []), s]);
+  return [...out.values()];
 }
 
 /**

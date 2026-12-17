@@ -124,6 +124,7 @@ export function JourneyRides({
   f,
   leave,
   home,
+  stop = false,
   places = {},
   bookedLands,
   dark = false,
@@ -131,16 +132,18 @@ export function JourneyRides({
   f: FlightLeg;
   leave?: TimelineStep;
   home: boolean;
+  /** A flight on to the next stop: from one hotel (places.stay) to the next (places.next). */
+  stop?: boolean;
   places?: Places;
   /** The landing time as booked, to tell how late the live one is. */
   bookedLands?: string;
   dark?: boolean;
 }) {
   // Going: home to the airport, then on to the hotel. Coming home: the other way round.
-  const start = home ? places.stay : places.home;
-  const end = home ? places.home : places.stay;
+  const start = home || stop ? places.stay : places.home;
+  const end = stop ? places.next : home ? places.home : places.stay;
   const day = (d: Date, tz: string) => d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz });
-  const to = rideTo(f, leave && { day: day(leave.at, leave.timeZone), time: leave.localTime }, home ? 'hotel' : 'home', start);
+  const to = rideTo(f, leave && { day: day(leave.at, leave.timeZone), time: leave.localTime }, home || stop ? 'hotel' : 'home', start);
   let from: Ride | undefined;
   let there: string | undefined;
   if (f.lands) {

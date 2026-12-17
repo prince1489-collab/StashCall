@@ -10,6 +10,7 @@ import { setPrep } from '../domain/prep';
 import { buildTimeline } from '../domain/timeline';
 import { livePlan } from '../domain/live';
 import { reminderItems } from '../domain/tripItems';
+import { tickKey } from '../domain/stops';
 import type { PrepKind, StepKind } from '../domain/types';
 import { newId } from '../storage/store';
 import { useAppData } from '../state/AppData';
@@ -58,18 +59,19 @@ export function NotificationActions() {
       if (handled.current.has(key)) return;
       handled.current.add(key);
 
-      const { kind, tripId, doneKind } = (request.content.data ?? {}) as { kind?: StepKind | PrepKind; tripId?: string; doneKind?: StepKind };
+      const { kind, tripId, doneKind, stop } = (request.content.data ?? {}) as { kind?: StepKind | PrepKind; tripId?: string; doneKind?: StepKind; stop?: string };
       if (actionIdentifier === ACTION_SNOOZE) {
-        await snoozeReminder(request.content, tripId && kind ? `${tripId}:${kind}` : request.identifier);
+        await snoozeReminder(request.content, tripId && kind ? `${tripId}:${kind}${stop ? `:${stop}` : ''}` : request.identifier);
       } else if (tripId && (kind === 'insurance' || kind === 'visa' || kind === 'passport')) {
         await update((d) => setPrep(d, tripId, kind, 'done', newId));
       } else if (tripId && kind) {
         const trip = latest.current.trips.find((t) => t.id === tripId);
         // The leave alarm also carries the last check: "Done" ticks those items.
         const tick = doneKind ?? kind;
-        const step = trip && buildTimeline(livePlan(trip, latest.current.meId)).find((s) => s.kind === tick);
+        // On a multi-stop trip, the step of this reminder's own stop.
+        const step = trip && buildTimeline(livePlan(trip, latest.current.meId)).find((s) => s.kind === tick && s.stop === stop);
         if (trip && step) {
-          const stepKind = step.kind;
+          const stepKind = tickKey(step);
           const ids = reminderItems(trip, latest.current.items, step, latest.current.owners, latest.current.meId).map((i) => i.id);
           await update((d) => tickAll(d, tripId, stepKind, ids));
         }

@@ -10,9 +10,11 @@ import { checkInPath } from '../../domain/checkin';
 import { doneLabel, stepDone, stepFlight, toggleStep } from '../../domain/stepsDone';
 import { buildTimeline } from '../../domain/timeline';
 import { journeyFlights, journeyOver } from '../../domain/journeys';
+import { AIRPORTS } from '../../domain/airports';
+import { planJourneys, stayAirport, stopName } from '../../domain/stops';
 import { formatTripDays, pastTrips, tripSpan, upcomingTrips } from '../../domain/trips';
 import { stepItemNames } from '../../domain/tripItems';
-import type { Person, Trip } from '../../domain/types';
+import type { Person, TimelineStep, Trip } from '../../domain/types';
 import { useNow } from '../../hooks/useNow';
 import { useAppData } from '../../state/AppData';
 import { useSync } from '../../sync/SyncProvider';
@@ -221,35 +223,27 @@ function TripDetail({ trip }: { trip: Trip }) {
           </View>
         </View>
       ) : null}
-      {plan.flight && outDone && !showDone ? (
-        <Text style={styles.doneJourney} onPress={() => setShowDone(true)} accessibilityRole="button">
-          ✓ Getting there · {route(plan.flight)} · done. Show ›
-        </Text>
-      ) : plan.flight ? (
-        <Journey label="Getting there" f={plan.flight} lead={!outDone}>
-          {isMe && !outDone ? <JourneyRides f={plan.flight} leave={steps.find((s) => s.kind === 'leave')} home={false} places={places} bookedLands={booked.flight?.lands} dark /> : null}
-        </Journey>
-      ) : null}
-      {plan.returnFlight ? (
-        <Journey label="Coming home" f={plan.returnFlight} lead={!!plan.flight && outDone}>
-          {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} bookedLands={booked.returnFlight?.lands} dark={!!plan.flight && outDone} /> : null}
-        </Journey>
-      ) : null}
-      {plan.flight || plan.returnFlight ? (
-        <Pressable
-          style={styles.stay}
-          onPress={() => router.push({ pathname: '/place', params: { kind: 'stay', trip: trip.id } })}
-          accessibilityRole="button"
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={styles.stayLabel}>Staying at</Text>
-            <Text style={[styles.stayName, !trip.stay && styles.stayAdd]}>
-              {trip.stay ? trip.stay.name || 'Pin added' : 'Add the hotel’s pin, so Uber and your driver know where to go'}
+      {plan.stops?.length ? (
+        <MultiStop trip={trip} plan={plan} steps={steps} isMe={isMe} booked={booked} now={now} />
+      ) : (
+        <>
+          {plan.flight && outDone && !showDone ? (
+            <Text style={styles.doneJourney} onPress={() => setShowDone(true)} accessibilityRole="button">
+              ✓ Getting there · {route(plan.flight)} · done. Show ›
             </Text>
-          </View>
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
-      ) : null}
+          ) : plan.flight ? (
+            <Journey label="Getting there" f={plan.flight} lead={!outDone}>
+              {isMe && !outDone ? <JourneyRides f={plan.flight} leave={steps.find((s) => s.kind === 'leave')} home={false} places={places} bookedLands={booked.flight?.lands} dark /> : null}
+            </Journey>
+          ) : null}
+          {plan.returnFlight ? (
+            <Journey label="Coming home" f={plan.returnFlight} lead={!!plan.flight && outDone}>
+              {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} bookedLands={booked.returnFlight?.lands} dark={!!plan.flight && outDone} /> : null}
+            </Journey>
+          ) : null}
+          {plan.flight || plan.returnFlight ? <StayRow trip={trip} /> : null}
+        </>
+      )}
       <Text style={styles.sectionHeading}>Day by day</Text>
       <Timeline
         steps={steps}
@@ -280,6 +274,110 @@ function TripDetail({ trip }: { trip: Trip }) {
       </Text>
     </ScrollView>
   );
+}
+
+/** "Staying at": a hotel's pin, the trip's first or a further stop's. */
+function StayRow({ trip, stopId, label = 'Staying at' }: { trip: Trip; stopId?: string; label?: string }) {
+  const stay = stopId ? trip.stops?.find((s) => s.id === stopId)?.stay : trip.stay;
+  return (
+    <Pressable
+      style={styles.stay}
+      onPress={() => router.push({ pathname: '/place', params: { kind: 'stay', trip: trip.id, ...(stopId && { stop: stopId }) } })}
+      accessibilityRole="button"
+    >
+      <View style={{ flex: 1 }}>
+        <Text style={styles.stayLabel}>{label}</Text>
+        <Text style={[styles.stayName, !stay && styles.stayAdd]}>
+          {stay ? stay.name || 'Pin added' : 'Add the hotel’s pin, so Uber and your driver know where to go'}
+        </Text>
+      </View>
+      <Text style={styles.chevron}>›</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * A multi-stop trip: each journey in order, with the hotel it leads to
+ * after it. Journeys that are over fold away; the next one leads.
+ */
+function MultiStop({
+  trip,
+  plan,
+  steps,
+  isMe,
+  booked,
+  now,
+}: {
+  trip: Trip;
+  plan: Trip;
+  steps: TimelineStep[];
+  isMe: boolean;
+  booked: Trip;
+  now: Date;
+}) {
+  const { data } = useAppData();
+  const [shown, setShown] = useState<string[]>([]);
+  const journeys = planJourneys(plan, data.home);
+  const over = journeys.map((j) => journeyOver(j.leg, now));
+  const firstLeft = over.indexOf(false);
+  const leadKey = journeys[firstLeft >= 0 ? firstLeft : journeys.length - 1]?.key;
+  const bookedLands = (key: string) => planJourneys(booked).find((j) => j.key === key)?.leg.lands;
+  const stops = plan.stops ?? [];
+  const journey = (key: string) => {
+    const i = journeys.findIndex((j) => j.key === key);
+    const j = journeys[i];
+    if (!j) return null;
+    const stopAt = stops.findIndex((s) => s.id === j.stopId);
+    const label = j.way === 'out' ? 'Getting there' : j.way === 'home' ? 'Coming home' : `On to ${stopName(stops[stopAt], stopAt, plan)}`;
+    const lead = j.key === leadKey;
+    if (over[i] && !lead && !shown.includes(j.key)) {
+      return (
+        <Text key={j.key} style={styles.doneJourney} onPress={() => setShown((x) => [...x, j.key])} accessibilityRole="button">
+          ✓ {label} · {route(j.leg)} · done. Show ›
+        </Text>
+      );
+    }
+    // Rides: from home or the last hotel, to the next hotel or home.
+    const places = j.way === 'out' ? { home: data.home, stay: j.to } : j.way === 'stop' ? { home: data.home, stay: j.from, next: j.to } : { home: data.home, stay: j.from };
+    return (
+      <Journey key={j.key} label={label} f={j.leg} lead={lead}>
+        {isMe && (!over[i] || j.way === 'home') ? (
+          <JourneyRides
+            f={j.leg}
+            leave={steps.find((s) => s.kind === j.leaveKind && s.stop === j.stopId)}
+            home={j.way === 'home'}
+            stop={j.way === 'stop'}
+            places={places}
+            bookedLands={bookedLands(j.key)}
+            dark={lead}
+          />
+        ) : null}
+      </Journey>
+    );
+  };
+  return (
+    <>
+      {journey('out')}
+      <StayRow trip={trip} label={stopTitle(undefined, plan)} />
+      {stops.map((s) => (
+        <View key={s.id}>
+          {journey(`stop:${s.id}`)}
+          <StayRow trip={trip} stopId={s.id} label={stopTitle(s.id, plan)} />
+        </View>
+      ))}
+      {journey('home')}
+    </>
+  );
+}
+
+/** "Staying in Delhi", "Staying in Jaipur": which hotel this is. */
+function stopTitle(stopId: string | undefined, plan: Trip): string {
+  const stops = plan.stops ?? [];
+  const i = stopId ? stops.findIndex((s) => s.id === stopId) : -1;
+  const code = stayAirport(plan, i);
+  const city = code ? (AIRPORTS[code]?.city ?? code) : undefined;
+  const hotel = (i >= 0 ? stops[i].checkout : plan.checkout)?.hotelName?.trim();
+  return city ? `Staying in ${city}` : hotel ? `Staying at ${hotel}` : i >= 0 ? `Staying at stop ${i + 2}` : 'Staying at';
 }
 
 /**

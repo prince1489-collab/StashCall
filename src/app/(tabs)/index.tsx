@@ -7,6 +7,7 @@ import { openChecklistStep, toggleTick } from '../../domain/checklist';
 import { savedItems } from '../../domain/household';
 import { instantToZoned } from '../../domain/time';
 import { stepDone } from '../../domain/stepsDone';
+import { tickKey } from '../../domain/stops';
 import { buildTimeline } from '../../domain/timeline';
 import { itemCountLabel, stepItemNames, stepItems } from '../../domain/tripItems';
 import { useNow } from '../../hooks/useNow';
@@ -94,8 +95,8 @@ export default function Today() {
             title={open.title}
             items={openItems}
             owners={data.owners}
-            done={trip.ticked[open.kind] ?? []}
-            onToggle={(itemId) => update((d) => toggleTick(d, trip.id, open.kind, itemId))}
+            done={trip.ticked[tickKey(open)] ?? []}
+            onToggle={(itemId) => update((d) => toggleTick(d, trip.id, tickKey(open), itemId))}
           />
         ) : null}
         <TravelDayCard trip={currentTrip} steps={steps} day={day} now={now} />
@@ -124,8 +125,8 @@ export default function Today() {
           title={open.title}
           items={openItems}
           owners={data.owners}
-          done={trip.ticked[open.kind] ?? []}
-          onToggle={(itemId) => update((d) => toggleTick(d, trip.id, open.kind, itemId))}
+          done={trip.ticked[tickKey(open)] ?? []}
+          onToggle={(itemId) => update((d) => toggleTick(d, trip.id, tickKey(open), itemId))}
         />
       ) : null}
       {next && soon ? (

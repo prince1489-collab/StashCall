@@ -10,7 +10,7 @@ import { formatLocalDate, zoneLabel } from './Form';
 import { colors, fonts, space } from './theme';
 
 /** The fixed points of the day, shown a little stronger than the steps around them. */
-const KEY_STEPS: StepKind[] = ['takeoff', 'connection', 'returnTakeoff', 'returnConnection', 'land', 'midLand', 'checkout'];
+const KEY_STEPS: StepKind[] = ['takeoff', 'connection', 'stopTakeoff', 'stopConnection', 'returnTakeoff', 'returnConnection', 'land', 'midLand', 'checkout'];
 
 /**
  * The trip, day by day: one card per day, one row per step. Reminder
@@ -67,7 +67,7 @@ export function Timeline({
           <Text style={styles.day}>{d.label}</Text>
           <View style={styles.card}>
             {d.steps.map((s, i) => {
-              const id = `${s.kind}-${s.at.getTime()}`;
+              const id = `${s.kind}-${s.stop ?? (s.home ? 'home' : '')}-${s.at.getTime()}`;
               const past = s.at.getTime() < t;
               const isNext = s === nextStep;
               const key = KEY_STEPS.includes(s.kind);

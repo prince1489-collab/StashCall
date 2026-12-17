@@ -33,6 +33,8 @@ export interface PlannedReminder {
   doneKind?: StepKind;
   /** For a check-in: its first flight, which names StashCall's check-in screen for it. */
   flight?: string;
+  /** On a multi-stop trip, the stop the reminder's step belongs to. */
+  stop?: string;
 }
 
 /** "Check in for QP1111" when online check-in opens, a tap away from the airline. */
@@ -42,9 +44,8 @@ export function planCheckInReminders(trip: Trip, now: Date, meId?: string): Plan
   // Matched by flight, not time: two airlines' check-ins can open at once.
   const done = steps.filter((s) => s.kind === 'checkin' && stepDone(trip, meId, s, steps)).map(stepFlight);
   // Each journey's own zone: the flight home may leave from another one.
-  const zoneOf = (home: boolean) => ((home ? trip.returnFlight : trip.flight) ?? trip.flight ?? trip.returnFlight)?.timeZone ?? 'UTC';
   return checkIns(trip)
-    .map((c) => ({ ...c, at: outsideQuietHours(c.at, zoneOf(c.home), firstLeave(steps, c.home)) }))
+    .map((c) => ({ ...c, at: outsideQuietHours(c.at, c.leg.timeZone, firstLeave(steps, c)) }))
     .filter((c) => c.at.getTime() > now.getTime() && !done.includes(c.flightNumbers[0]))
     .map((c) => ({
       id: `${trip.id}:checkin:${c.flightNumbers[0]}`,
@@ -66,8 +67,9 @@ export const QUIET_FROM = '22:00';
 export const QUIET_UNTIL = '07:00';
 
 /** When the journey's leave-home (or leave-the-hotel) alarm goes. */
-function firstLeave(steps: TimelineStep[], home: boolean): Date | undefined {
-  return steps.find((s) => s.kind === (home ? 'returnLeave' : 'leave'))?.at;
+function firstLeave(steps: TimelineStep[], c: { home: boolean; stop?: string }): Date | undefined {
+  const kind = c.stop ? 'stopLeave' : c.home ? 'returnLeave' : 'leave';
+  return steps.find((s) => s.kind === kind && s.stop === c.stop)?.at;
 }
 
 /**
@@ -105,8 +107,8 @@ export function planCheckInFollowUps(trip: Trip, now: Date, meId?: string): Plan
   const out: PlannedReminder[] = [];
   for (const c of checkIns(trip)) {
     if (done.includes(c.flightNumbers[0])) continue;
-    const f = c.home ? trip.returnFlight : trip.flight;
-    const leave = firstLeave(steps, c.home);
+    const f = c.leg;
+    const leave = firstLeave(steps, c);
     if (!f || !leave) continue;
     const at = zonedToInstant(`${prevDay(f.departure.slice(0, 10))}T${FOLLOW_UP_TIME}`, f.timeZone);
     const openLong = at.getTime() >= addMinutes(c.at, 180).getTime();
@@ -151,7 +153,8 @@ function leaveBody(takeoff: TimelineStep | undefined, leave: TimelineStep, what:
 }
 
 function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { title: string; body: string } | null {
-  const find = (k: StepKind) => steps.find((s) => s.kind === k);
+  // The step's own stop on a multi-stop trip: its checkout, its takeoff.
+  const find = (k: StepKind) => steps.find((s) => s.kind === k && s.stop === step.stop);
   const list = listItems(items);
   switch (step.kind) {
     case 'pack':
@@ -198,8 +201,30 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
         title: 'Last check of the room',
         body: list ? `Have you got: ${list}?` : 'Check drawers, sockets, the safe and the bathroom.',
       };
+    case 'stopPack':
+      return {
+        title: 'Pack to move on',
+        body: list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.',
+      };
+    case 'stopWake': {
+      const leave = find('stopLeave');
+      return { title: 'Time to get up', body: leave ? `Leave for the airport at ${leave.localTime}.` : 'Moving on today.' };
+    }
+    case 'stopLeaveCheck':
+      return {
+        title: 'Last check of the room',
+        body: list ? `Have you got: ${list}?` : 'Check drawers, sockets, the safe and the bathroom.',
+      };
+    case 'stopLeave': {
+      const takeoff = find('stopTakeoff');
+      return {
+        title: 'Time to leave for the airport',
+        body: leaveBody(takeoff, step, 'Your flight'),
+      };
+    }
     case 'connection':
     case 'returnConnection':
+    case 'stopConnection':
       return {
         title: `Next flight at ${step.localTime}`,
         body: step.detail ? `${step.detail}. Head to the gate in good time.` : 'Head to the gate for your next flight in good time.',
@@ -262,7 +287,7 @@ export function planPrepReminders(trip: Trip, prefs: PrepPrefs, now: Date): Plan
 }
 
 /** The moments that ring like an alarm: missing them means missing the flight. */
-const CRITICAL: StepKind[] = ['wake', 'leave', 'returnWake', 'returnLeave', 'connection', 'returnConnection'];
+const CRITICAL: StepKind[] = ['wake', 'leave', 'returnWake', 'returnLeave', 'stopWake', 'stopLeave', 'connection', 'returnConnection', 'stopConnection'];
 
 /** Every future reminder for a trip, in time order. */
 export function planReminders(trip: Trip, items: Item[], now: Date, people: Person[] = [], meId?: string): PlannedReminder[] {
@@ -282,11 +307,15 @@ export function planReminders(trip: Trip, items: Item[], now: Date, people: Pers
       const text = textFor(s, steps, names);
       if (!text) return null;
       return {
-        // Several connections each get their own reminder.
-        id: s.kind === 'connection' || s.kind === 'returnConnection' ? `${trip.id}:${s.kind}:${s.at.getTime()}` : `${trip.id}:${s.kind}`,
+        // Several connections each get their own reminder, and so does each stop.
+        id:
+          s.kind === 'connection' || s.kind === 'returnConnection' || s.kind === 'stopConnection'
+            ? `${trip.id}:${s.kind}:${s.at.getTime()}`
+            : `${trip.id}:${s.kind}${s.stop ? `:${s.stop}` : ''}`,
         at: s.remindAt ?? s.at,
         ...text,
         kind: s.kind,
+        ...(s.stop && { stop: s.stop }),
         critical: CRITICAL.includes(s.kind),
         tripId: trip.id,
         hasItems: names.length > 0,
@@ -308,11 +337,14 @@ export function foldLastCheck(reminders: PlannedReminder[]): PlannedReminder[] {
   const pairs: [StepKind, StepKind][] = [
     ['leaveCheck', 'leave'],
     ['returnLeaveCheck', 'returnLeave'],
+    ['stopLeaveCheck', 'stopLeave'],
   ];
   let out = reminders;
-  for (const [checkKind, leaveKind] of pairs) {
-    const check = out.find((r) => r.kind === checkKind);
-    const leave = out.find((r) => r.kind === leaveKind);
+  // Each stop's room check folds into that stop's own leave alarm.
+  const stops = [undefined, ...new Set(reminders.map((r) => r.stop).filter(Boolean))];
+  for (const [checkKind, leaveKind, stop] of pairs.flatMap((p) => stops.map((st) => [p[0], p[1], st] as const))) {
+    const check = out.find((r) => r.kind === checkKind && r.stop === stop);
+    const leave = out.find((r) => r.kind === leaveKind && r.stop === stop);
     if (!check || !leave || leave.at.getTime() - check.at.getTime() > FOLD_MINUTES * 60000) continue;
     const merged: PlannedReminder = {
       ...leave,

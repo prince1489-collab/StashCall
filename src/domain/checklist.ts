@@ -1,5 +1,5 @@
 import type { AppData } from '../storage/store';
-import type { StepKind, TimelineStep } from './types';
+import type { TimelineStep } from './types';
 
 /** How long after an item reminder its checklist stays on Today at most. */
 const OPEN_FOR_MS = 4 * 60 * 60 * 1000;
@@ -15,15 +15,15 @@ export function openChecklistStep(steps: TimelineStep[], now: Date): TimelineSte
   for (let i = steps.length - 1; i >= 0; i--) {
     const s = steps[i];
     if (!s.itemMoment || s.at.getTime() > t) continue;
-    const next = steps.slice(i + 1).find((x) => x.notify || x.kind === 'checkout' || x.kind === 'takeoff' || x.kind === 'returnTakeoff');
+    const next = steps.slice(i + 1).find((x) => x.notify || x.kind === 'checkout' || x.kind === 'takeoff' || x.kind === 'stopTakeoff' || x.kind === 'returnTakeoff');
     const closes = Math.min(s.at.getTime() + OPEN_FOR_MS, next ? next.at.getTime() : Infinity);
     return t < closes ? s : undefined;
   }
   return undefined;
 }
 
-/** Ticks every given item for one step, e.g. from a reminder's "Done" button. */
-export function tickAll(data: AppData, tripId: string, kind: StepKind, itemIds: string[]): AppData {
+/** Ticks every given item for one step (by its tickKey), e.g. from a reminder's "Done" button. */
+export function tickAll(data: AppData, tripId: string, kind: string, itemIds: string[]): AppData {
   return {
     ...data,
     trips: data.trips.map((trip) => {
@@ -34,8 +34,8 @@ export function tickAll(data: AppData, tripId: string, kind: StepKind, itemIds: 
   };
 }
 
-/** Ticks or unticks an item for one step of the current trip. */
-export function toggleTick(data: AppData, tripId: string, kind: StepKind, itemId: string): AppData {
+/** Ticks or unticks an item for one step (by its tickKey) of the current trip. */
+export function toggleTick(data: AppData, tripId: string, kind: string, itemId: string): AppData {
   return {
     ...data,
     trips: data.trips.map((trip) => {

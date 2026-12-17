@@ -155,6 +155,12 @@ export interface Trip {
   /** The flight home, planned from the hotel rather than from home. */
   returnFlight?: FlightLeg;
   /**
+   * Further stops on a multi-stop trip, in order, after the first stay
+   * (`checkout` and `stay` above): fly on to each and stay there. The
+   * flight home then leaves from the last one. The same for everyone going.
+   */
+  stops?: Stop[];
+  /**
    * Flights for people who travel differently from the trip's own, keyed by
    * person id: Dad flies Udaipur to Delhi and joins the Delhi flight there.
    * Each person's phone plans their day from their own flights.
@@ -181,8 +187,8 @@ export interface Trip {
   passportCheckedFor?: string;
   /** When the visa for this trip runs out, if the user told us. */
   visaExpires?: LocalDate;
-  /** Item ids ticked off, keyed by timeline step kind. */
-  ticked: Partial<Record<StepKind, string[]>>;
+  /** Item ids ticked off, keyed by timeline step (see tickKey: the kind, plus the stop on a multi-stop trip). */
+  ticked: Partial<Record<string, string[]>>;
   /** Where everyone is staying, with its map pin: rides from the airport go here. */
   stay?: Place;
   /** Timeline steps ticked off, keyed by "personId|step" (see domain/stepsDone). */
@@ -190,6 +196,20 @@ export interface Trip {
   /** Live status of the trip's flights, keyed by "6E2008@2026-12-06": shared, so every phone sees a delay. */
   live?: Record<string, FlightLive>;
   createdAt: string;
+}
+
+/**
+ * A further stop on a multi-stop trip: Delhi, then on to Jaipur. The flight
+ * there is planned from the hotel you leave, like the flight home.
+ */
+export interface Stop {
+  id: string;
+  /** How you get there. Unset for a stop reached by train or road. */
+  flight?: FlightLeg;
+  /** Leaving this stop's hotel. */
+  checkout?: HotelCheckout;
+  /** Where you stay here, with its map pin. */
+  stay?: Place;
 }
 
 /** One flight's live status, as the flight-status service last gave it. */
@@ -263,6 +283,13 @@ export type StepKind =
   | 'returnTakeoff'
   | 'connection'
   | 'returnConnection'
+  | 'stopPack'
+  | 'stopWake'
+  | 'stopLeaveCheck'
+  | 'stopLeave'
+  | 'stopAirport'
+  | 'stopTakeoff'
+  | 'stopConnection'
   | 'checkin'
   | 'bookRide'
   | 'land'
@@ -291,4 +318,6 @@ export interface TimelineStep {
   link?: string;
   /** True for steps of the journey home. */
   home?: boolean;
+  /** The stop this step belongs to on a multi-stop trip: the flight there, or its hotel checkout. */
+  stop?: string;
 }
