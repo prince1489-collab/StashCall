@@ -61,3 +61,20 @@ describe('arrival terminal from live status', () => {
     expect(withLive({ flight: leg, live: { '6E7415@2026-12-06': live['6E7415@2026-12-06'] } }).flight!.arrivalTerminal).toBe('T1');
   });
 });
+
+describe('pickup update after landing time', () => {
+  it("doesn't claim landed while live status says otherwise", () => {
+    const after = new Date('2026-12-06T07:50:00Z');
+    expect(pickupUpdate({ ...leg, liveStatus: 'In the air' }, after, leg.lands)!.landed).toBe(false);
+    expect(pickupUpdate({ ...leg, liveStatus: 'Cancelled' }, after, leg.lands)!.landed).toBe(false);
+    expect(pickupUpdate(leg, after, leg.lands)!.landed).toBe(true);
+  });
+
+  it('counts down to the pickup time once landed', () => {
+    // Landed 13:05 IST (07:35Z); now 13:20, so out in 15 min.
+    const u = pickupUpdate({ ...leg, liveStatus: 'Landed' }, new Date('2026-12-06T07:50:00Z'), leg.lands)!;
+    expect(pickupText(u)).toBe("Hi, I've landed at Pantnagar airport (PGH). I'll be out in about 15 min, around 13:35.");
+    const late = pickupUpdate({ ...leg, liveStatus: 'Landed' }, new Date('2026-12-06T08:10:00Z'), leg.lands)!;
+    expect(pickupText(late)).toBe("Hi, I've landed at Pantnagar airport (PGH) and I'm on my way out now.");
+  });
+});

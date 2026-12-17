@@ -135,6 +135,8 @@ export interface PickupUpdate {
   /** Minutes late, from live status. */
   late?: number;
   landed: boolean;
+  /** Once landed: minutes until the pickup time, never below 0. */
+  outIn?: number;
 }
 
 /**
@@ -157,15 +159,29 @@ export function pickupUpdate(f: FlightLeg, now: Date, scheduledLands?: string): 
     lands: timeLabel(lands, tz),
     pickup: timeLabel(addMinutes(lands, EXIT_MINUTES), tz),
     ...(late >= 5 && { late }),
-    landed: status === 'Landed' || now.getTime() >= lands.getTime(),
+    // Live status wins: a flight still in the air, cancelled or diverted
+    // hasn't landed, whatever the clock says.
+    ...landedNow(status, lands, now),
   };
+}
+
+function landedNow(status: string | undefined, lands: Date, now: Date): { landed: boolean; outIn?: number } {
+  const landed = status === 'Landed' || (!status && now.getTime() >= lands.getTime());
+  if (!landed) return { landed };
+  const pickup = addMinutes(lands, EXIT_MINUTES).getTime();
+  return { landed, outIn: Math.min(EXIT_MINUTES, Math.max(0, Math.round((pickup - now.getTime()) / 60000))) };
 }
 
 /** "Hi, my flight 6E7415 lands at Pantnagar airport (PGH) at 12:55, 25 min late. Please pick me up at about 13:25." */
 export function pickupText(u: PickupUpdate): string {
   const late = u.late ? `, ${u.late >= 60 ? `${Math.floor(u.late / 60)} h${u.late % 60 ? ` ${u.late % 60} min` : ''}` : `${u.late} min`} late` : '';
   const flight = u.flight ? `my flight ${u.flight}` : 'my flight';
-  if (u.landed) return `Hi, I've landed at ${u.where}. I'll be out in about ${EXIT_MINUTES} min, around ${u.pickup}.`;
+  if (u.landed) {
+    const out = u.outIn ?? EXIT_MINUTES;
+    return out <= 5
+      ? `Hi, I've landed at ${u.where} and I'm on my way out now.`
+      : `Hi, I've landed at ${u.where}. I'll be out in about ${out} min, around ${u.pickup}.`;
+  }
   return `Hi, ${flight} lands at ${u.where} at ${u.lands}${late}. Please pick me up at about ${u.pickup}.`;
 }
 
