@@ -52,6 +52,8 @@ Only times the user typed (departure, checkout) are shown as confirmed. Everythi
 
 Five local notifications per trip, scheduled on the phone (no server): pack the evening before, wake up, last item check, leave home, and sweep the room before checkout. Each lists the items it covers. They are rebuilt whenever a trip or item changes and whenever the app is opened. On Android, wake-up and leave-home use alarm-clock delivery so the system doesn't delay them; this needs the "Alarms and reminders" permission, which the app asks for.
 
+On Android builds, wake-up, leave and next-flight alarms also ring through StashCall's own alarm (`modules/stashcall-alarm`, a local Expo module in Kotlin): a full-screen alarm screen over the lock screen, and the alarm sound looping on the alarm stream until Stop, Snooze or three minutes, so a muted phone still rings. The normal notification still arrives alongside it. It can be turned off in Settings → Alarms. Alarms are kept in the app's own storage and set again after a restart.
+
 ## Out of scope for phase 1
 
 Email or inbox import, WhatsApp or driver messages, live flight status and re-planning, check-in, accounts and sync, payments, AI.

@@ -8,7 +8,7 @@
 /** expo-notifications' AndroidImportance values (NONE 2, MIN 3, LOW 4, DEFAULT 5, HIGH 6, MAX 7). */
 const IMPORTANCE = { UNKNOWN: 0, NONE: 2, LOW: 4, DEFAULT: 5, HIGH: 6 } as const;
 
-export type AlarmProblem = 'off' | 'silent' | 'no-sound' | 'no-popup';
+export type AlarmProblem = 'off' | 'silent' | 'no-sound' | 'no-popup' | 'volume-zero' | 'no-full-screen';
 
 export interface ChannelLike {
   importance: number;
@@ -39,6 +39,14 @@ export const ALARM_PROBLEM_TEXT: Record<AlarmProblem, { title: string; text: str
   'no-sound': {
     title: 'Travel alarms have no sound',
     text: "Your wake-up and leave alarms will arrive silently. Pick a sound for Travel alarms in StashCall's notification settings.",
+  },
+  'volume-zero': {
+    title: 'Your alarm volume is off',
+    text: 'StashCall rings at your alarm volume, which is turned all the way down. Turn it up with the volume buttons or in Sound settings.',
+  },
+  'no-full-screen': {
+    title: "Travel alarms can't fill the screen",
+    text: 'Your wake-up and leave alarms will still ring, but only as a notification. Allow full-screen notifications for StashCall so they show over the lock screen.',
   },
   'no-popup': {
     title: "Travel alarms won't pop up",

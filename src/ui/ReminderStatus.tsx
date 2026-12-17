@@ -3,6 +3,7 @@ import { Alert, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { ALARM_PROBLEM_TEXT } from '../reminders/alarmHealth';
 import { useReminders } from '../reminders/Reminders';
+import { openFullScreenSettings } from '../reminders/nativeAlarm';
 import { openAlarmSoundSettings, sendTestReminder } from '../reminders/schedule';
 import { colors, space } from './theme';
 
@@ -20,7 +21,7 @@ export function ReminderStatus({ problemsOnly = false }: { problemsOnly?: boolea
     Alert.alert(
       'Test reminder on its way',
       Platform.OS === 'android'
-        ? 'It will arrive in about 5 seconds. Try locking your phone. It rings at your alarm volume, so it sounds even when the phone is on silent.'
+        ? 'It will arrive in about 5 seconds. Try locking your phone. It rings at your alarm volume, so it sounds even when the phone is on silent. Tap Stop on the alarm screen to end it.'
         : 'It will arrive in about 5 seconds. Try locking your phone.',
     );
   };
@@ -50,9 +51,15 @@ export function ReminderStatus({ problemsOnly = false }: { problemsOnly?: boolea
       <View style={[styles.card, styles.warnCard]}>
         <Text style={styles.title}>{ALARM_PROBLEM_TEXT[alarm].title}</Text>
         <Text style={styles.text}>{ALARM_PROBLEM_TEXT[alarm].text}</Text>
-        <Text style={styles.link} accessibilityRole="button" onPress={openAlarmSettings}>
-          Open alarm settings
-        </Text>
+        {alarm === 'no-full-screen' ? (
+          <Text style={styles.link} accessibilityRole="button" onPress={openFullScreenSettings}>
+            Allow full-screen alarms
+          </Text>
+        ) : alarm !== 'volume-zero' ? (
+          <Text style={styles.link} accessibilityRole="button" onPress={openAlarmSettings}>
+            Open alarm settings
+          </Text>
+        ) : null}
         {!problemsOnly ? (
           <Text style={styles.link} accessibilityRole="button" onPress={test}>
             Send a test reminder

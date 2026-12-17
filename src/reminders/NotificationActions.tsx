@@ -15,6 +15,7 @@ import type { PrepKind, StepKind } from '../domain/types';
 import { newId } from '../storage/store';
 import { useAppData } from '../state/AppData';
 import { ACTION_DONE, ACTION_SNOOZE, snoozeReminder } from './schedule';
+import { stopNativeAlarm } from './nativeAlarm';
 
 /**
  * Acts on the buttons on a reminder: "Done" ticks off that reminder's items,
@@ -34,6 +35,8 @@ export function NotificationActions() {
     const handle = async (response: Notifications.NotificationResponse) => {
       const { actionIdentifier, notification } = response;
       const request = notification.request;
+      // Any answer to a reminder means the person is awake: stop the full-screen alarm.
+      stopNativeAlarm();
       if (actionIdentifier !== ACTION_DONE && actionIdentifier !== ACTION_SNOOZE) {
         // A plain tap opens the app; reminders are sticky, so clear it too.
         if (actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
