@@ -1,5 +1,10 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { countryName } from '../domain/countries';
+import { needsApplying } from '../domain/entry';
+import type { EntryCheck } from '../domain/entry';
+import type { EntryNeed } from '../domain/entryRules';
 import { updatePerson } from '../domain/people';
 import { addDoc, docsFor, prepTasks, removeDoc, setPrep, shortDate } from '../domain/prep';
 import type { PrepTask } from '../domain/prep';
@@ -8,7 +13,9 @@ import type { InsuranceCover, PrepKind, PrepStatus, Trip } from '../domain/types
 import { useAppData } from '../state/AppData';
 import { newId } from '../storage/store';
 import type { AppData } from '../storage/store';
+import { CountryPicker } from './CountryPicker';
 import { DocPhotos } from './DocPhotos';
+import { EntryInfo } from './EntryInfo';
 import { formatLocalDate, pickDate } from './Form';
 import { colors, space } from './theme';
 
@@ -38,10 +45,26 @@ interface View_ {
   docs?: 'insurance' | 'visa';
 }
 
+/** What to call the thing to apply for. */
+const NEED_WORDS: Partial<Record<EntryNeed, string>> = { eta: 'travel authorisation', evisa: 'e-visa', visa: 'visa' };
+
+/** "Get your Vietnam e-visa", or "Sort out 2 visas" for more than one. */
+function applyTitle(needed: EntryCheck[]): string {
+  if (needed.length === 1) {
+    const c = needed[0];
+    const word = NEED_WORDS[c.rule!.need] ?? 'visa';
+    return `Get your ${countryName(c.country)} ${word}`;
+  }
+  return `Sort out ${needed.length} visas`;
+}
+
+type Picking = { kind: 'passport'; personId?: string; name?: string } | { kind: 'country' };
+
 /** What to show for each task, and what its buttons do. */
 function describe(t: PrepTask, data: AppData, act: {
   set: (kind: PrepKind, status: PrepStatus | undefined) => void;
   patch: (fn: (d: AppData) => AppData) => void;
+  pick: (p: Picking) => void;
   tripId: string;
 }): View_ {
   const when = nextReminder(t);
@@ -106,15 +129,49 @@ function describe(t: PrepTask, data: AppData, act: {
           ],
           docs: 'visa',
         };
-      if (t.status === 'todo')
+      const entry = t.entry;
+      const missing = entry?.missing[0];
+      const pickPassport: Choice[] = missing
+        ? [{ label: missing.name ? `Add ${missing.name}'s passport` : 'Add your passport', onPress: () => act.pick({ kind: 'passport', ...missing }) }]
+        : [];
+      const pickCountry: Choice[] = entry && entry.countries.length === 0 ? [{ label: 'Pick country', onPress: () => act.pick({ kind: 'country' }) }] : [];
+      if (t.status === 'todo') {
+        const needed = entry?.checks.filter(needsApplying) ?? [];
+        const lead = Math.max(0, ...needed.map((c) => c.rule!.apply?.leadDays ?? 0));
+        if (needed.length > 0)
+          return {
+            title: applyTitle(needed),
+            hint: `${lead >= 60 ? 'Start now: these take weeks or months.' : 'Apply in good time.'} ${when ?? ''}`,
+            choices: [
+              { label: needed.length > 1 ? 'Got them' : 'Got it', onPress: () => act.set('visa', 'done') },
+              { label: 'Not needed', onPress: () => act.set('visa', 'notNeeded') },
+              ...pickPassport,
+            ],
+          };
+        const ask = pickCountry.length > 0
+          ? 'Which country are you going to? StashCall shows its visa and entry rules.'
+          : missing
+            ? 'Which passport do you travel on? StashCall shows the visa and entry rules for it.'
+            : 'Check if you need a visa, e-visa or travel authorisation.';
         return {
           title: 'Check visa and entry rules',
-          hint: `Check if you need a visa, e-visa or travel authorisation. ${when ?? 'Some take weeks.'}`,
+          hint: `${ask} ${when ?? 'Some take weeks.'}`,
           choices: [
+            ...pickCountry,
+            ...pickPassport,
             { label: 'Got my visa', onPress: () => act.set('visa', 'done') },
             { label: 'Not needed', onPress: () => act.set('visa', 'notNeeded') },
           ],
         };
+      }
+      if (t.status === 'covered') {
+        const forms = entry?.checks.some((c) => c.rule?.forms?.some((f) => !f.optional));
+        return {
+          title: 'Visa',
+          hint: `No visa to apply for before you go.${forms ? ' There are forms to fill in before you land.' : ''}`,
+          choices: [{ label: 'Got a visa anyway', onPress: () => act.set('visa', 'done') }],
+        };
+      }
       if (t.status === 'notNeeded') return { title: 'Visa', hint: 'Not needed for this trip.', choices: [] };
       return {
         title: 'Visa',
@@ -165,6 +222,7 @@ function describe(t: PrepTask, data: AppData, act: {
  */
 export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }) {
   const { data, update } = useAppData();
+  const [picking, setPicking] = useState<Picking | null>(null);
   const tasks = prepTasks(trip, data);
   const open = tasks.filter((t) => t.status === 'todo');
   if (compact && open.length === 0) return null;
@@ -172,7 +230,19 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
   const act = {
     set: (kind: PrepKind, status: PrepStatus | undefined) => update((d) => setPrep(d, trip.id, kind, status, newId)),
     patch: (fn: (d: AppData) => AppData) => update(fn),
+    pick: setPicking,
     tripId: trip.id,
+  };
+  const onPick = (code: string) => {
+    if (!picking) return;
+    if (picking.kind === 'country') {
+      update((d) => ({ ...d, trips: d.trips.map((x) => (x.id === trip.id ? { ...x, entryCountries: [code] } : x)) }));
+    } else if (picking.personId) {
+      const id = picking.personId;
+      update((d) => updatePerson(d, id, { passportCountry: code }));
+    } else {
+      update((d) => ({ ...d, passportCountry: code }));
+    }
   };
   const shown = compact ? open : tasks;
 
@@ -219,6 +289,11 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
                 ))}
               </View>
             ) : null}
+            {t.kind === 'visa' && t.entry && t.status !== 'notNeeded' && (!compact || !done) ? (
+              <View style={styles.docs}>
+                <EntryInfo entry={t.entry} compact={compact} />
+              </View>
+            ) : null}
             {v.docs && !compact ? (
               <View style={styles.docs}>
                 <DocPhotos
@@ -232,6 +307,13 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
           </View>
         );
       })}
+      <CountryPicker
+        visible={!!picking}
+        title={picking?.kind === 'country' ? 'Where are you going?' : picking?.name ? `${picking.name}'s passport` : 'Your passport'}
+        passports={picking?.kind === 'passport'}
+        onPick={onPick}
+        onClose={() => setPicking(null)}
+      />
     </View>
   );
 }

@@ -35,6 +35,8 @@ interface Prefs {
   insurance?: AppData['insurance'];
   insuranceEnds?: AppData['insuranceEnds'];
   passportExpires?: AppData['passportExpires'];
+  passportCountry?: AppData['passportCountry'];
+  oci?: AppData['oci'];
 }
 
 /**
@@ -66,7 +68,13 @@ export function localRecords(data: AppData): Map<string, { kind: RecordKind; id:
   for (const t of data.trips) out.set(keyOf('trip', t.id), { kind: 'trip', id: t.id, data: shareableTrip(t) });
   for (const i of data.items) out.set(keyOf('item', i.id), { kind: 'item', id: i.id, data: shareableItem(i) });
   for (const p of data.owners) out.set(keyOf('person', p.id), { kind: 'person', id: p.id, data: p });
-  const prefs: Prefs = { insurance: data.insurance, insuranceEnds: data.insuranceEnds, passportExpires: data.passportExpires };
+  const prefs: Prefs = {
+    insurance: data.insurance,
+    insuranceEnds: data.insuranceEnds,
+    passportExpires: data.passportExpires,
+    passportCountry: data.passportCountry,
+    oci: data.oci,
+  };
   out.set(keyOf('prefs', 'household'), { kind: 'prefs', id: 'household', data: prefs });
   return out;
 }
@@ -205,7 +213,14 @@ function put(data: AppData, kind: RecordKind, id: string, value: unknown): AppDa
     }
     case 'prefs': {
       const prefs = value as Prefs;
-      return { ...data, insurance: prefs.insurance, insuranceEnds: prefs.insuranceEnds, passportExpires: prefs.passportExpires };
+      return {
+        ...data,
+        insurance: prefs.insurance,
+        insuranceEnds: prefs.insuranceEnds,
+        passportExpires: prefs.passportExpires,
+        passportCountry: prefs.passportCountry,
+        oci: prefs.oci,
+      };
     }
   }
 }

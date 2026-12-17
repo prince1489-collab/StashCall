@@ -28,6 +28,10 @@ export interface Owner {
   child?: boolean;
   /** When this person's passport runs out, if known. */
   passportExpires?: LocalDate;
+  /** Which country's passport they travel on, as an ISO code like "IN" or "GB". */
+  passportCountry?: string;
+  /** Holds an Overseas Citizen of India card: enters India without a visa. */
+  oci?: boolean;
   /** True once they use StashCall on their own phone, so others' phones stop covering their items. */
   ownPhone?: boolean;
   /** Where they are on a travel day, as they last said: shared with the household. */
@@ -187,6 +191,8 @@ export interface Trip {
   passportCheckedFor?: string;
   /** When the visa for this trip runs out, if the user told us. */
   visaExpires?: LocalDate;
+  /** Countries the trip goes to, picked by hand when the flights don't say (ISO codes). */
+  entryCountries?: string[];
   /** Item ids ticked off, keyed by timeline step (see tickKey: the kind, plus the stop on a multi-stop trip). */
   ticked: Partial<Record<string, string[]>>;
   /** Where everyone is staying, with its map pin: rides from the airport go here. */

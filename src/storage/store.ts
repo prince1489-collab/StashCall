@@ -24,6 +24,10 @@ export interface AppData {
   meId?: string;
   /** The household passport that runs out first, if known. Used until people have their own dates. */
   passportExpires?: LocalDate;
+  /** The household passport's country (ISO code), used until people have their own. */
+  passportCountry?: string;
+  /** The household passport holder has an OCI card. */
+  oci?: boolean;
   /** This phone's own messages for a driver, in any language, with {time}-style blanks. Not shared. */
   driverTemplates?: { toAirport?: string; fromAirport?: string };
   /** This phone's person's home, with its map pin, for rides to and from the airport. Not shared. */

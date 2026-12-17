@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { PRIVACY_URL, SUPPORT_URL } from '../config';
@@ -10,6 +11,8 @@ import { useInbox } from '../inbox/InboxProvider';
 import { useSync } from '../sync/SyncProvider';
 import type { InsuranceCover } from '../domain/types';
 import { COVER_LABELS } from '../ui/BeforeYouGo';
+import { CountryPicker } from '../ui/CountryPicker';
+import { passportName } from '../domain/countries';
 import { shortDate } from '../domain/prep';
 import { Row, Section, SwitchRow, pickDate } from '../ui/Form';
 import { setReportsConsent, useReportsConsent } from '../reports/reports';
@@ -25,6 +28,7 @@ export default function Settings() {
   const inbox = useInbox();
   const reports = useReportsConsent();
   const fullScreen = useFullScreenAlarms();
+  const [pickingPassport, setPickingPassport] = useState(false);
   const reminders = useReminders();
 
   const deleteAll = () =>
@@ -129,6 +133,7 @@ export default function Settings() {
             Each person's passport date is on People
           </Nav>
         ) : (
+        <>
         <Text
           style={styles.option}
           onPress={() => pickDate(data.passportExpires, (date) => update((d) => ({ ...d, passportExpires: date })))}
@@ -136,10 +141,30 @@ export default function Settings() {
         >
           Expires: <Text style={styles.optionOn}>{data.passportExpires ? shortDate(data.passportExpires) : 'Add date'}</Text>
         </Text>
+        <Text style={styles.option} onPress={() => setPickingPassport(true)} accessibilityRole="button">
+          Country: <Text style={styles.optionOn}>{data.passportCountry ? passportName(data.passportCountry) : 'Add'}</Text>
+        </Text>
+        {data.passportCountry && data.passportCountry !== 'IN' ? (
+          <SwitchRow
+            label="Has an OCI card"
+            hint="Overseas Citizen of India: no visa needed for India."
+            value={!!data.oci}
+            onChange={(v) => update((d) => ({ ...d, oci: v || undefined }))}
+          />
+        ) : null}
+        <CountryPicker
+          visible={pickingPassport}
+          title="Your passport"
+          value={data.passportCountry}
+          passports
+          onPick={(code) => update((d) => ({ ...d, passportCountry: code }))}
+          onClose={() => setPickingPassport(false)}
+        />
+        </>
         )}
         <Text style={styles.note}>
-          The passport in your household that runs out first. Many countries want 6 months left when you arrive, so
-          StashCall warns you in time to renew.
+          The passport in your household that runs out first, and which country issued it. StashCall warns you in time
+          to renew, and shows the visa and entry rules for each trip abroad.
         </Text>
       </Section>
 

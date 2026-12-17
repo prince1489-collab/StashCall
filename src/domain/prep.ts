@@ -1,5 +1,7 @@
 import type { AppData } from '../storage/store';
 import { DEFAULTS } from './defaults';
+import { entryStatus, tripEntry } from './entry';
+import type { TripEntry } from './entry';
 import { firstPassport } from './people';
 import { addMinutes, instantToZoned, zonedToInstant } from './time';
 import type { InsuranceCover, Item, LocalDate, Ticket, LocalDateTime, PrepKind, PrepStatus, Trip } from './types';
@@ -29,6 +31,8 @@ export interface PrepTask {
   optional?: boolean;
   /** The date behind the problem, or the known expiry date. */
   date?: LocalDate;
+  /** For the visa task: the countries, passports and checked rules. */
+  entry?: TripEntry;
   /** When the reminders for an open task go off, in time order. */
   remindAt: Date[];
   timeZone: string;
@@ -45,7 +49,8 @@ const REMIND_DAYS: Record<PrepKind, [number, number]> = {
 };
 
 /** What the household told us once, for every trip. */
-export type PrepPrefs = Pick<AppData, 'insurance' | 'insuranceEnds' | 'passportExpires'> & Partial<Pick<AppData, 'owners'>>;
+export type PrepPrefs = Pick<AppData, 'insurance' | 'insuranceEnds' | 'passportExpires'> &
+  Partial<Pick<AppData, 'owners' | 'passportCountry' | 'oci'>>;
 
 /** Countries often want 6 months left on a passport after arrival. */
 export const PASSPORT_MONTHS = 6;
@@ -152,11 +157,15 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
   }
 
   if (isInternational(trip)) {
-    // Visa: sorted, unless it runs out before the trip ends.
+    // Visa: sorted, unless it runs out before the trip ends. Unanswered,
+    // it's ticked off when every passport going needs nothing applied for.
     const visaShort = trip.prep?.visa === 'done' && !!trip.visaExpires && !!dates && trip.visaExpires < dates.end;
+    const entry = tripEntry(trip, prefs);
+    const unanswered = entryStatus(entry) === 'clear' ? 'covered' : 'todo';
     tasks.push(
-      task('visa', 'Visa and entry rules', visaShort ? 'todo' : (trip.prep?.visa ?? 'todo'), {
+      task('visa', 'Visa and entry rules', visaShort ? 'todo' : (trip.prep?.visa ?? unanswered), {
         date: trip.visaExpires,
+        entry,
         ...(visaShort && { problem: 'visaExpires' as const }),
       }),
     );
