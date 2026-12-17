@@ -7,9 +7,21 @@ import { flightNews, tell } from './news';
 import { fetchDrive, fetchFlight } from './api';
 import { checkNow } from './watch';
 
+/** The background task, when it loaded (see index.js). Optional: the app works without it. */
+function backgroundTask(): typeof import('./task') | undefined {
+  try {
+    return require('./task') as typeof import('./task');
+  } catch {
+    return undefined;
+  }
+}
+
 const API = { flight: fetchFlight, drive: fetchDrive };
 
-/** Checks every five minutes while StashCall is open, and on coming back to it. */
+/**
+ * Checks every five minutes while StashCall is open, and on coming back to
+ * it. When closed, the background task (./task) checks about every 15 minutes.
+ */
 const EVERY_MS = 5 * 60 * 1000;
 
 export function LiveWatcher() {
@@ -41,6 +53,12 @@ export function LiveWatcher() {
         busy = false;
       }
     };
+    const bg = backgroundTask();
+    bg?.setForeground({ run, apply: (patch) => update(patch) });
+    // A little after start-up, so opening the app never waits on it.
+    const later = setTimeout(() => {
+      bg?.registerWatchTask().catch(() => {});
+    }, 10_000);
     run();
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') run();
@@ -49,6 +67,8 @@ export function LiveWatcher() {
       if (s === 'active') run();
     });
     return () => {
+      bg?.setForeground(null);
+      clearTimeout(later);
       clearInterval(timer);
       sub.remove();
     };
