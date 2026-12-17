@@ -157,7 +157,9 @@ function describe(t: PrepTask, data: AppData, act: {
               ...pickPassport,
             ],
           };
-        const ask = pickCountry.length > 0
+        const ask = entry?.checks.some((c) => c.overstay)
+          ? 'Your stay is longer than visa-free entry allows. Check which visa you need on the official site.'
+          : pickCountry.length > 0
           ? entry!.countries.length === 0
             ? 'Which country are you going to? StashCall shows its visa and entry rules.'
             : 'One of your flights doesn\'t say where it lands. Add that country to see its rules.'

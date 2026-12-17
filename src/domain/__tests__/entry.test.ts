@@ -96,6 +96,15 @@ describe('visa and entry rules', () => {
     expect(entryStatus(tripEntry({ ...stops, entryCountries: ['TH'] }, { passportCountry: 'GB' }))).toBe('clear');
   });
 
+  it('keeps the task open when the stay is longer than visa-free entry allows', () => {
+    const long = trip('LHR', 'SGN', '2027-02-01T09:00', { returnFlight: { ...defaultFlight('2027-04-01T10:00', 'Asia/Ho_Chi_Minh', true), airport: 'SGN', destination: 'LHR' } } as Partial<Trip>);
+    const e = tripEntry(long, { passportCountry: 'GB' });
+    expect(e.checks[0].overstay).toBe(59);
+    expect(entryStatus(e)).toBe('unknown');
+    const short = { ...long, returnFlight: { ...long.returnFlight!, departure: '2027-02-20T10:00' } };
+    expect(entryStatus(tripEntry(short, { passportCountry: 'GB' }))).toBe('clear');
+  });
+
   it('judges a temporary rule by the day the trip gets to that country', () => {
     // Singapore before Malaysia's trial ends, Kuala Lumpur after it.
     const t = trip('BOM', 'SIN', '2026-12-20T09:00', {

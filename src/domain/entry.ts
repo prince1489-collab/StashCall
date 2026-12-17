@@ -20,6 +20,8 @@ export interface EntryCheck {
   rule?: EntryRule;
   /** There was a rule, but it was temporary and ends before this trip. */
   lapsed?: boolean;
+  /** Days in the country, when the trip says, and it's longer than the rule allows. */
+  overstay?: number;
 }
 
 export interface TripEntry {
@@ -72,6 +74,21 @@ function legInto(trip: Legs, country: string): FlightLeg | undefined {
   return legsOut(trip).find((f) => countryOf(f.destination) === country);
 }
 
+/** Days from one date to another. */
+function daysBetween(from: LocalDate, to: LocalDate): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+}
+
+/** Days spent in a country: from arriving to the next flight out, when the trip says. */
+function stayDays(trip: Trip, country: string): number | undefined {
+  const legs = legsOut(trip);
+  const i = legs.findIndex((f) => countryOf(f.destination) === country);
+  if (i < 0) return undefined;
+  const arrive = arrivalDay(trip, country);
+  const out = (legs[i + 1] ?? trip.returnFlight)?.departure?.slice(0, 10);
+  return arrive && out ? daysBetween(arrive, out) : undefined;
+}
+
 /** When the trip gets to a country: its flight's landing day, else take-off day, else the trip's start. */
 function arrivalDay(trip: Trip, country: string): LocalDate | undefined {
   const leg = legInto(trip, country);
@@ -103,7 +120,18 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
       if (g.passport === country) continue; // Going home needs nothing.
       const found = entryRule(g.passport, country, { oci: g.oci });
       const lapsed = !!found?.until && !!start && start > found.until;
-      checks.push({ country, passport: g.passport, ...(g.oci && { oci: true }), names: g.names, rule: lapsed ? undefined : found, ...(lapsed && { lapsed }) });
+      const rule = lapsed ? undefined : found;
+      const days = rule?.maxDays ? stayDays(trip, country) : undefined;
+      const overstay = days !== undefined && days > rule!.maxDays! ? days : undefined;
+      checks.push({
+        country,
+        passport: g.passport,
+        ...(g.oci && { oci: true }),
+        names: g.names,
+        rule,
+        ...(lapsed && { lapsed }),
+        ...(overstay && { overstay }),
+      });
     }
   }
   return { countries, checks, missing, unknownLegs: unknownLegs(trip) };
@@ -116,7 +144,8 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
  */
 export function entryStatus(e: TripEntry): 'clear' | 'needed' | 'unknown' {
   if (e.checks.some((c) => c.rule && !NOTHING_AHEAD.has(c.rule.need))) return 'needed';
-  if (e.countries.length === 0 || e.unknownLegs > 0 || e.missing.length > 0 || e.checks.some((c) => !c.rule)) return 'unknown';
+  // A stay longer than the rule allows needs a visa StashCall can't name.
+  if (e.countries.length === 0 || e.unknownLegs > 0 || e.missing.length > 0 || e.checks.some((c) => !c.rule || c.overstay)) return 'unknown';
   return 'clear';
 }
 
