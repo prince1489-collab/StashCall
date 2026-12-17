@@ -32,6 +32,7 @@
     "scheme": "stashcall",
     "plugins": [
       "expo-router",
+      "expo-background-task",
       [
         "expo-splash-screen",
         {
@@ -78,7 +79,8 @@
           "disableIOS": true
         }
       ],
-      "./plugins/withTextRecognitionModel"
+      "./plugins/withTextRecognitionModel",
+      "./plugins/withWorkManagerKeep"
     ],
     "owner": "prince1489",
     "extra": {
