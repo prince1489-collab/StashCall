@@ -90,6 +90,50 @@ function nextDay(date: string): string {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
+/** When the "still to check in" nudge goes: the evening before the journey. */
+const FOLLOW_UP_TIME = '19:00';
+
+/**
+ * One follow-up for a check-in that isn't ticked off yet: "Still to check
+ * in for 6E2008" at 19:00 the evening before, when check-in has been open a
+ * few hours by then and it's well before leaving. Seats go and some
+ * airlines charge at the airport, so it's worth one more nudge, no more.
+ */
+export function planCheckInFollowUps(trip: Trip, now: Date, meId?: string): PlannedReminder[] {
+  const steps = buildTimeline(trip);
+  const done = steps.filter((s) => s.kind === 'checkin' && stepDone(trip, meId, s, steps)).map(stepFlight);
+  const out: PlannedReminder[] = [];
+  for (const c of checkIns(trip)) {
+    if (done.includes(c.flightNumbers[0])) continue;
+    const f = c.home ? trip.returnFlight : trip.flight;
+    const leave = firstLeave(steps, c.home);
+    if (!f || !leave) continue;
+    const at = zonedToInstant(`${prevDay(f.departure.slice(0, 10))}T${FOLLOW_UP_TIME}`, f.timeZone);
+    const openLong = at.getTime() >= addMinutes(c.at, 180).getTime();
+    const beforeLeaving = at.getTime() <= addMinutes(leave, -180).getTime();
+    if (!openLong || !beforeLeaving || at.getTime() <= now.getTime()) continue;
+    out.push({
+      id: `${trip.id}:checkin:${c.flightNumbers[0]}:again`,
+      at,
+      title: `Still to check in for ${listItems(c.flightNumbers)}`,
+      body: `Check in tonight${c.home ? ' for your flight home' : ''} to keep your seats together and skip the counter. ${
+        c.url ? 'Tap to check in: StashCall fills in your PNR.' : `Use ${c.airline}'s app or website.`
+      } Already done? Tick it off in StashCall.`,
+      kind: 'checkin',
+      critical: false,
+      tripId: trip.id,
+      hasItems: false,
+      ...(c.url && { url: c.url, flight: c.flightNumbers[0] }),
+    });
+  }
+  return out;
+}
+
+function prevDay(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
 /** Joins item names for a notification: "Passports, Glasses and Phone charger". */
 export function listItems(names: string[], max = 6): string {
   if (names.length === 0) return '';
@@ -291,6 +335,7 @@ export function planAllReminders(data: AppData, now: Date): PlannedReminder[] {
   return upcomingTrips(trips, now).flatMap((t) => [
     ...planPrepReminders(t, data, now),
     ...planCheckInReminders(t, now, data.meId),
+    ...planCheckInFollowUps(t, now, data.meId),
     ...planReminders(t, data.items, now, data.owners, data.meId),
   ]);
 }
