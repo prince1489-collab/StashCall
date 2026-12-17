@@ -42,7 +42,12 @@ const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
 export function tripDays(trip: Trip): { from?: string; to?: string } {
   // A trip with only a flight home is dated by that flight.
   const from = (trip.flight?.departure ?? trip.checkout?.checkout ?? trip.returnFlight?.departure)?.slice(0, 10);
-  const to = (trip.returnFlight?.departure ?? (trip.flight ? trip.checkout?.checkout : undefined))?.slice(0, 10);
+  // On a multi-stop trip without a flight home yet, the last stop's checkout (or flight there).
+  const last = trip.stops?.length ? trip.stops[trip.stops.length - 1] : undefined;
+  const to = (
+    trip.returnFlight?.departure ??
+    (trip.flight ? (last ? (last.checkout?.checkout ?? last.flight?.departure) : trip.checkout?.checkout) : undefined)
+  )?.slice(0, 10);
   return { from, to: to && to !== from ? to : undefined };
 }
 

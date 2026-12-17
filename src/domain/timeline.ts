@@ -2,7 +2,7 @@ import { DEFAULTS } from './defaults';
 import { addMinutes, dayBefore, timeLabel, zonedToInstant } from './time';
 import { AIRPORTS } from './airports';
 import { journeyCheckIns } from './checkin';
-import type { Connection, FlightLeg, HotelCheckout, StepKind, TimelineStep, Trip } from './types';
+import type { Connection, FlightLeg, HotelCheckout, StepKind, Stop, TimelineStep, Trip } from './types';
 
 /** How long before a connecting flight its reminder goes off: time to find the gate, or change terminal. */
 const CONNECTION_REMIND_MINUTES = 90;
@@ -15,10 +15,11 @@ const CONNECTION_REMIND_MINUTES = 90;
  * flagged `estimate: true` so the UI can label it and the user can adjust
  * the assumptions behind it.
  */
-export function buildTimeline(trip: Pick<Trip, 'flight' | 'checkout' | 'returnFlight'>): TimelineStep[] {
+export function buildTimeline(trip: Pick<Trip, 'flight' | 'checkout' | 'returnFlight' | 'stops'>): TimelineStep[] {
   const steps: TimelineStep[] = [];
   if (trip.flight) steps.push(...flightSteps(trip.flight));
   if (trip.checkout) steps.push(...checkoutSteps(trip.checkout));
+  for (const stop of trip.stops ?? []) steps.push(...stopSteps(stop));
   if (trip.returnFlight) steps.push(...returnFlightSteps(trip.returnFlight));
   return steps.sort((a, b) => a.at.getTime() - b.at.getTime());
 }
@@ -173,6 +174,36 @@ export function returnFlightSteps(f: FlightLeg): TimelineStep[] {
     itemMoment: s.itemMoment ? 'checkout' : undefined,
     home: true,
   }));
+}
+
+/**
+ * A further stop: the flight on, planned from the hotel you leave like the
+ * flight home, then this stop's own checkout. Every step names the stop,
+ * so its ticks and reminders are its own.
+ */
+export function stopSteps(stop: Stop): TimelineStep[] {
+  const f = stop.flight;
+  const city = f?.destination ? (AIRPORTS[f.destination]?.city ?? f.destination) : undefined;
+  const map: Record<string, { kind: StepKind; title: string }> = {
+    pack: { kind: 'stopPack', title: city ? `Pack to move on to ${city}` : 'Pack to move on' },
+    wake: { kind: 'stopWake', title: 'Wake up' },
+    leaveCheck: { kind: 'stopLeaveCheck', title: 'Last check of the room' },
+    leave: { kind: 'stopLeave', title: 'Leave for the airport' },
+    airport: { kind: 'stopAirport', title: 'Arrive at the airport' },
+    takeoff: { kind: 'stopTakeoff', title: city ? `Flight to ${city} departs` : 'Flight on departs' },
+    connection: { kind: 'stopConnection', title: 'Next flight departs' },
+  };
+  const flight = f
+    ? flightSteps(f).map((s) => ({
+        ...s,
+        ...map[s.kind],
+        ...(s.kind === 'bookRide' && { detail: s.detail?.replace('Leave at', 'Leave the hotel at') }),
+        itemMoment: s.itemMoment ? ('checkout' as const) : undefined,
+        stop: stop.id,
+      }))
+    : [];
+  const checkout = stop.checkout ? checkoutSteps(stop.checkout).map((s) => ({ ...s, stop: stop.id })) : [];
+  return [...flight, ...checkout];
 }
 
 export function checkoutSteps(c: HotelCheckout): TimelineStep[] {

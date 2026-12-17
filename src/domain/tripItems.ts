@@ -36,7 +36,7 @@ export function stepItemNames(trip: Trip, items: Item[], step: TimelineStep, peo
 /** "7 items to pack", "1 item to check": a reminder step's items, counted. */
 export function itemCountLabel(step: TimelineStep, count: number): string {
   const noun = count === 1 ? 'item' : 'items';
-  const verb = step.kind === 'pack' || step.kind === 'returnPack' ? 'to pack' : 'to check';
+  const verb = step.kind === 'pack' || step.kind === 'returnPack' || step.kind === 'stopPack' ? 'to pack' : 'to check';
   return `${count} ${noun} ${verb}`;
 }
 

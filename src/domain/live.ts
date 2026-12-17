@@ -1,5 +1,6 @@
 import { AIRPORTS } from './airports';
 import { travellers, tripFor } from './people';
+import { mapStopFlights } from './stops';
 import { addMinutes, instantToZoned, timeLabel, zonedToInstant } from './time';
 import type { Connection, FlightLeg, FlightLive, Person, Trip } from './types';
 
@@ -65,7 +66,7 @@ export function trackedFlights(trip: Trip, people: Person[]): TrackedFlight[] {
   const plans: { id?: string; plan: Trip }[] = going.length > 0 ? going.map((p) => ({ id: p.id, plan: tripFor(trip, p.id) })) : [{ plan: trip }];
   const out = new Map<string, TrackedFlight>();
   for (const { id, plan } of plans) {
-    for (const leg of [plan.flight, plan.returnFlight]) {
+    for (const leg of [plan.flight, ...(plan.stops ?? []).map((s) => s.flight), plan.returnFlight]) {
       if (!leg) continue;
       for (const f of journeyFlights(leg)) {
         const key = liveKey(f.flight, f.date);
@@ -219,11 +220,11 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
  * case it's brought forward), and the landing and ride after it. For
  * showing and reminding only; never saved over the trip.
  */
-export function withLive<T extends Pick<Trip, 'flight' | 'returnFlight' | 'live'>>(trip: T): T {
+export function withLive<T extends Pick<Trip, 'flight' | 'returnFlight' | 'stops' | 'live'>>(trip: T): T {
   const live = trip.live;
   if (!live || Object.keys(live).length === 0) return trip;
   return {
-    ...trip,
+    ...mapStopFlights(trip, (f) => liveLeg(f, live)),
     ...(trip.flight && { flight: liveLeg(trip.flight, live) }),
     ...(trip.returnFlight && { returnFlight: liveLeg(trip.returnFlight, live) }),
   };
@@ -269,6 +270,7 @@ function connectionsOf(trip: Trip, people: Person[]) {
     const plan = withLive(raw);
     for (const [leg, rawLeg] of [
       [plan.flight, raw.flight],
+      ...(plan.stops ?? []).map((s, i) => [s.flight, raw.stops?.[i]?.flight] as const),
       [plan.returnFlight, raw.returnFlight],
     ] as const) {
       const conns = leg?.connections ?? [];

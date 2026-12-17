@@ -157,6 +157,7 @@ export async function syncReminders(plan: PlannedReminder[], tripIds: string[]):
           tripId: r.tripId,
           critical: r.critical,
           ...(r.doneKind && { doneKind: r.doneKind }),
+          ...(r.stop && { stop: r.stop }),
           ...(r.url && { url: r.url }),
           ...(r.flight && { flight: r.flight }),
         },

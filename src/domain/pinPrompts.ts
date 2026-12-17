@@ -12,9 +12,11 @@ import type { Trip } from './types';
  */
 
 export interface PinPrompt {
-  /** "home", or "stay:<trip id>": also what "Not now" remembers. */
+  /** "home", "stay:<trip id>" or "stay:<trip id>:<stop id>": also what "Not now" remembers. */
   key: string;
   kind: 'home' | 'stay';
+  /** A further stop's hotel, on a multi-stop trip. */
+  stop?: string;
   title: string;
   text: string;
 }
@@ -52,6 +54,21 @@ export function pinPrompts(
       kind: 'stay',
       title: hotel ? `Add ${hotel}'s pin` : city ? `Where are you staying in ${city}?` : 'Where are you staying?',
       text: 'Add its pin, and the ride from the airport goes straight there, with a live drive time after you land.',
+    });
+  }
+  // Each further stop's hotel, on a multi-stop trip.
+  for (const s of trip.stops ?? []) {
+    const k = `stay:${trip.id}:${s.id}`;
+    if (s.stay || dismissed.includes(k)) continue;
+    const code = s.flight?.destination;
+    const place = code ? (AIRPORTS[code]?.city ?? code) : undefined;
+    const name = s.checkout?.hotelName?.trim();
+    out.push({
+      key: k,
+      kind: 'stay',
+      stop: s.id,
+      title: name ? `Add ${name}'s pin` : place ? `Where are you staying in ${place}?` : 'Where are you staying next?',
+      text: 'Add its pin, and the rides to and from that hotel go straight there.',
     });
   }
   return out;

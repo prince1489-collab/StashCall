@@ -3,6 +3,7 @@ import { AIRPORTS } from './airports';
 import { EXIT_MINUTES } from './timeline';
 import type { Place } from './places';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
+import { lastStay, mapStopFlights, stayBefore } from './stops';
 import type { FlightLeg, Trip } from './types';
 
 /**
@@ -22,7 +23,13 @@ export interface TrafficCheck {
   departure: string;
 }
 
-export type TrafficKey = `${string}:out` | `${string}:home` | `${string}:outLanded` | `${string}:homeLanded`;
+export type TrafficKey =
+  | `${string}:out`
+  | `${string}:home`
+  | `${string}:outLanded`
+  | `${string}:homeLanded`
+  | `${string}:stop:${string}`
+  | `${string}:stopLanded:${string}`;
 
 /** One drive to check: where from, where to, and when the plan says to leave. */
 export interface DriveDue {
@@ -51,7 +58,7 @@ export function leaveAt(f: FlightLeg): Date {
 /** The drives to the airport on this person's plan that have a pin at each end. */
 export function drives(plan: Trip, places: { home?: Place; stay?: Place }): DriveDue[] {
   const out: DriveDue[] = [];
-  const add = (f: FlightLeg | undefined, from: Place | undefined, which: 'out' | 'home') => {
+  const add = (f: FlightLeg | undefined, from: Place | undefined, which: 'out' | 'home' | `stop:${string}`) => {
     const to = f && airportPoint(f.airport, f.terminal);
     if (!f || !from || !to) return;
     out.push({
@@ -66,7 +73,7 @@ export function drives(plan: Trip, places: { home?: Place; stay?: Place }): Driv
     });
   };
   // After landing: from the arrival airport to the hotel, or home.
-  const on = (f: FlightLeg | undefined, to: Place | undefined, which: 'outLanded' | 'homeLanded') => {
+  const on = (f: FlightLeg | undefined, to: Place | undefined, which: 'outLanded' | 'homeLanded' | `stopLanded:${string}`) => {
     const from = f?.lands ? airportPoint(f.destination) : undefined;
     if (!f?.lands || !to || !from) return;
     const zone = (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone;
@@ -82,9 +89,12 @@ export function drives(plan: Trip, places: { home?: Place; stay?: Place }): Driv
       zone,
     });
   };
+  // On a multi-stop trip, each flight on leaves from the last hotel and lands for the next.
   add(plan.flight, places.home, 'out');
-  add(plan.returnFlight, places.stay, 'home');
+  (plan.stops ?? []).forEach((s, i) => add(s.flight, i === 0 ? places.stay : stayBefore(plan, i), `stop:${s.id}`));
+  add(plan.returnFlight, plan.stops?.length ? lastStay(plan) : places.stay, 'home');
   on(plan.flight, places.stay, 'outLanded');
+  (plan.stops ?? []).forEach((s) => on(s.flight, s.stay, `stopLanded:${s.id}`));
   on(plan.returnFlight, places.home, 'homeLanded');
   return out;
 }
@@ -118,18 +128,18 @@ const STALE = 3 * 60 * MIN;
  */
 export function withTraffic(plan: Trip, traffic: Record<string, TrafficCheck> | undefined, now: Date): Trip {
   if (!traffic) return plan;
-  const apply = (f: FlightLeg | undefined, which: 'out' | 'home'): FlightLeg | undefined => {
+  const apply = (f: FlightLeg | undefined, which: 'out' | 'home' | `stop:${string}`): FlightLeg | undefined => {
     const t = f && traffic[`${plan.id}:${which}`];
     if (!f || !t || t.departure !== f.departure || now.getTime() - new Date(t.at).getTime() > STALE) return f;
     return { ...f, travelMinutes: Math.max(f.travelMinutes, t.minutes), traffic: { minutes: t.minutes, at: t.at } };
   };
-  const landed = (f: FlightLeg | undefined, which: 'outLanded' | 'homeLanded'): FlightLeg | undefined => {
+  const landed = (f: FlightLeg | undefined, which: 'outLanded' | 'homeLanded' | `stopLanded:${string}`): FlightLeg | undefined => {
     const t = f && traffic[`${plan.id}:${which}`];
     if (!f || !t || t.departure !== f.departure || now.getTime() - new Date(t.at).getTime() > STALE) return f;
     return { ...f, onwardMinutes: t.minutes, onwardTraffic: { minutes: t.minutes, at: t.at } };
   };
   return {
-    ...plan,
+    ...mapStopFlights(plan, (f, s) => landed(apply(f, `stop:${s.id}`), `stopLanded:${s.id}`)),
     ...(plan.flight && { flight: landed(apply(plan.flight, 'out'), 'outLanded') }),
     ...(plan.returnFlight && { returnFlight: landed(apply(plan.returnFlight, 'home'), 'homeLanded') }),
   };

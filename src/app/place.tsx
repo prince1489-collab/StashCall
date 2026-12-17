@@ -19,12 +19,14 @@ import { colors, space } from '../ui/theme';
  * airport then go straight there in Uber, and the driver gets a map link.
  */
 export default function PlaceScreen() {
-  const { kind, trip: tripId } = useLocalSearchParams<{ kind?: string; trip?: string }>();
+  // `stop` names a further stop's hotel on a multi-stop trip; without it, the trip's first.
+  const { kind, trip: tripId, stop: stopId } = useLocalSearchParams<{ kind?: string; trip?: string; stop?: string }>();
   const { data, update } = useAppData();
   const stay = kind === 'stay';
   const trip = stay ? data.trips.find((t) => t.id === tripId) : undefined;
-  const saved = stay ? trip?.stay : data.home;
-  const [name, setName] = useState(saved?.name ?? trip?.checkout?.hotelName ?? '');
+  const stop = stopId ? trip?.stops?.find((s) => s.id === stopId) : undefined;
+  const saved = stay ? (stopId ? stop?.stay : trip?.stay) : data.home;
+  const [name, setName] = useState(saved?.name ?? (stopId ? stop?.checkout?.hotelName : trip?.checkout?.hotelName) ?? '');
   const [pinText, setPinText] = useState(saved ? pinLabel(saved) : '');
   const [pin, setPin] = useState(saved && { lat: saved.lat, lng: saved.lng });
   const [problem, setProblem] = useState<string>();
@@ -56,7 +58,10 @@ export default function PlaceScreen() {
   };
 
   /** Drive times from this pin, for one trip as it is now. */
-  const timesFor = (t: Trip, place: Place) => (stay ? withStayTimes(t, place) : withHomeTimes(t, data.meId, place, data.owners));
+  const timesFor = (t: Trip, place: Place) => (stay ? withStayTimes(t, place, stopId) : withHomeTimes(t, data.meId, place, data.owners));
+  /** The trip with this pin as its hotel's: the first stay's, or the stop's. */
+  const withPin = (t: Trip, place: Place | undefined): Trip =>
+    stopId ? { ...t, stops: t.stops?.map((s) => (s.id === stopId ? { ...s, stay: place } : s)) } : { ...t, stay: place };
 
   const save = async (place: Place | undefined, timedIds?: Set<string>) => {
     await update((d) => {
@@ -64,7 +69,7 @@ export default function PlaceScreen() {
       // another phone while the question was open aren't undone.
       const trips = d.trips.map((t) => {
         const base = place && timedIds?.has(t.id) ? timesFor(t, place).trip : t;
-        return stay && t.id === tripId ? { ...base, stay: place } : base;
+        return stay && t.id === tripId ? withPin(base, place) : base;
       });
       return stay ? { ...d, trips } : { ...d, trips, home: place };
     });
@@ -101,7 +106,7 @@ export default function PlaceScreen() {
     );
   };
 
-  if (stay && !trip) return null;
+  if (stay && (!trip || (stopId && !stop))) return null;
   const clean = name.trim();
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">

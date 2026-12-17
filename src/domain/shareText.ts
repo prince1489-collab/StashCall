@@ -1,4 +1,5 @@
 import { instantToZoned } from './time';
+import { tickKey } from './stops';
 import { buildTimeline } from './timeline';
 import { stepItems } from './tripItems';
 import type { Item, LocalDateTime, Owner, Trip } from './types';
@@ -20,7 +21,7 @@ export function tripChecklistText(
     .map((s) => {
       const list = stepItems(trip, items, s, owners);
       if (list.length === 0) return null;
-      const done = new Set(trip.ticked[s.kind] ?? []);
+      const done = new Set(trip.ticked[tickKey(s)] ?? []);
       const lines = list.map((i) => {
         const owner = ownerName(i.ownerId);
         return `${done.has(i.id) ? '✅' : '⬜'} ${i.name}${owner ? ` (${owner})` : ''}`;

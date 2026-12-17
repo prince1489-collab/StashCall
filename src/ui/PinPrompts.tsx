@@ -21,7 +21,7 @@ export function PinPrompts({ trip, now }: { trip: Trip; now: Date }) {
             <Text
               style={styles.link}
               onPress={() =>
-                router.push({ pathname: '/place', params: p.kind === 'home' ? { kind: 'home' } : { kind: 'stay', trip: trip.id } })
+                router.push({ pathname: '/place', params: p.kind === 'home' ? { kind: 'home' } : { kind: 'stay', trip: trip.id, ...(p.stop && { stop: p.stop }) } })
               }
               accessibilityRole="button"
             >

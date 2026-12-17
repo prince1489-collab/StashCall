@@ -52,13 +52,13 @@ export const PASSPORT_MONTHS = 6;
 
 export const VISA_ITEM_NAME = 'Visa or e-visa';
 
-export function isInternational(trip: Pick<Trip, 'flight' | 'returnFlight'>): boolean {
-  return !!(trip.flight?.international || trip.returnFlight?.international);
+export function isInternational(trip: Pick<Trip, 'flight' | 'returnFlight' | 'stops'>): boolean {
+  return !!(trip.flight?.international || trip.returnFlight?.international || trip.stops?.some((s) => s.flight?.international));
 }
 
 /** A trip with flights, none of them leaving the country. */
-export function isDomestic(trip: Pick<Trip, 'flight' | 'returnFlight'>): boolean {
-  return !!(trip.flight || trip.returnFlight) && !isInternational(trip);
+export function isDomestic(trip: Pick<Trip, 'flight' | 'returnFlight' | 'stops'>): boolean {
+  return !!(trip.flight || trip.returnFlight || trip.stops?.some((s) => s.flight)) && !isInternational(trip);
 }
 
 /** The first fixed time of the trip and its zone, plus the evening reminder time. */
@@ -103,7 +103,12 @@ function reminderTimes(trip: Trip, kind: PrepKind): { times: Date[]; timeZone: s
 
 /** The first and last days of the trip, as dates. */
 export function tripDates(trip: Trip): { start: LocalDate; end: LocalDate } | undefined {
-  const times = [trip.flight?.departure, trip.checkout?.checkout, trip.returnFlight?.departure].filter(
+  const times = [
+    trip.flight?.departure,
+    trip.checkout?.checkout,
+    ...(trip.stops ?? []).flatMap((s) => [s.flight?.departure, s.checkout?.checkout]),
+    trip.returnFlight?.departure,
+  ].filter(
     (x): x is string => !!x,
   );
   if (times.length === 0) return undefined;
