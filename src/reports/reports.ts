@@ -98,19 +98,22 @@ let flushing = false;
 
 /** Sends waiting reports. Quietly keeps them for next time when offline. */
 export async function flush(): Promise<void> {
+  // Taken before the first await, so two flushes can't send the same reports.
   if (flushing) return;
-  const s = await load();
-  const sb = supabase();
-  if (!s.consent || !sb || s.queue.length === 0) return;
   flushing = true;
   try {
+    const s = await load();
+    const sb = supabase();
+    if (!s.consent || !sb || s.queue.length === 0) return;
     const batch = s.queue.slice();
     const version = `${Constants.expoConfig?.version ?? ''}${__DEV__ ? '-dev' : ''}`;
     const { error } = await sb.from('problem_reports').insert(
       batch.map((r) => ({ ...r, app_version: version, platform: phone(), install_id: s.installId })),
     );
     if (!error) {
-      s.queue = s.queue.slice(batch.length);
+      // Only the reports sent: any added meanwhile stay, even if older ones were trimmed.
+      const sent = new Set(batch);
+      s.queue = s.queue.filter((r) => !sent.has(r));
       await save();
     }
   } catch {

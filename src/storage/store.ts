@@ -65,7 +65,8 @@ export async function saveData(data: AppData): Promise<void> {
 
 /** "Delete all my data". Photos are removed separately by the caller. */
 export async function clearData(): Promise<void> {
-  await AsyncStorage.removeItem(KEY);
+  // The unreadable copy kept for rescue holds the same data, so it goes too.
+  await AsyncStorage.multiRemove([KEY, CORRUPT_KEY, CORRUPT_NOTE_KEY]);
 }
 
 export function newId(): string {
