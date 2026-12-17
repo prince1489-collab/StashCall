@@ -20,6 +20,8 @@ import { ReminderStatus } from '../../ui/ReminderStatus';
 import { BoardingPasses } from '../../ui/BoardingPasses';
 import { FamilyStatus } from '../../ui/FamilyStatus';
 import { Tickets } from '../../ui/Tickets';
+import { TravelDayCard, countdown } from '../../ui/TravelDay';
+import { travelDay } from '../../domain/travelDay';
 import { colors, fonts, space } from '../../ui/theme';
 
 /** How close the next step must be before Today shows it in full, with tickets. */
@@ -30,17 +32,6 @@ const HOW_IT_WORKS = [
   { title: 'Pick what you tend to forget', text: 'Passports, chargers, glasses, the kids\' toys.' },
   { title: 'Get alarm-style reminders', text: 'Pack the night before, a last check before you leave, a room sweep before checkout.' },
 ];
-
-/** "in 3 h 12 min", "in 2 days", "now". */
-function countdown(at: Date, now: Date): string {
-  const min = Math.round((at.getTime() - now.getTime()) / 60000);
-  if (min <= 0) return 'now';
-  if (min < 60) return `in ${min} min`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return min % 60 ? `in ${h} h ${min % 60} min` : `in ${h} h`;
-  const d = Math.round(h / 24);
-  return d === 1 ? 'tomorrow' : `in ${d} days`;
-}
 
 export default function Today() {
   // Shown as this phone's person travels it, with their own flights.
@@ -89,6 +80,30 @@ export default function Today() {
   const nextNames = next ? stepItemNames(currentTrip, data.items, next, data.owners) : [];
   // Within a day of the next step (or mid-checklist), Today shows it in full.
   const soon = !!open || (!!next && next.at.getTime() - now.getTime() <= SOON_MS);
+  // On the travel day itself, Today shows just the thing to do now.
+  const isDone = (s: (typeof steps)[number]) => !!stepDone(currentTrip, data.meId, s, steps);
+  const day = travelDay(steps, now, isDone);
+
+  if (day) {
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text style={styles.tripName}>{currentTrip.name}</Text>
+        {open && openItems.length > 0 ? (
+          <Checklist
+            title={open.title}
+            items={openItems}
+            owners={data.owners}
+            done={trip.ticked[open.kind] ?? []}
+            onToggle={(itemId) => update((d) => toggleTick(d, trip.id, open.kind, itemId))}
+          />
+        ) : null}
+        <TravelDayCard trip={currentTrip} steps={steps} day={day} now={now} />
+        <FamilyStatus trip={currentTrip} now={now} />
+        <BoardingPasses trip={currentTrip} compact />
+        <ReminderStatus problemsOnly />
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
