@@ -186,7 +186,11 @@ export function formReminders(trip: Trip, entry: TripEntry): FormReminder[] {
     for (const form of forms.values()) {
       let at = evening;
       if (form.hoursBefore) {
-        if (lands) {
+        if (form.fromDeparture) {
+          // New Zealand's declaration opens 24 hours before take-off.
+          const opens = addMinutes(departs, -form.hoursBefore * 60 + 30);
+          if (opens.getTime() > at.getTime()) at = opens;
+        } else if (lands) {
           const opens = addMinutes(lands, -form.hoursBefore * 60 + 30);
           if (opens.getTime() > at.getTime()) at = opens;
         } else if (form.hoursBefore < 48) {

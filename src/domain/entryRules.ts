@@ -34,6 +34,8 @@ export interface EntryForm {
   when: string;
   /** How many hours before landing it can be filled in, when there is a window. */
   hoursBefore?: number;
+  /** True when the window counts from the flight's departure, not its landing. */
+  fromDeparture?: boolean;
   /** True when it's worth doing but not required. */
   optional?: boolean;
 }
@@ -60,6 +62,8 @@ export interface EntryRule {
   passport: string;
   /** Months the passport must still have left on arrival (0: just the stay). */
   passportMonths: number;
+  /** True when those months count from leaving the country, not arriving. */
+  passportFromLeaving?: boolean;
   notes?: string[];
   /** The last day a temporary rule applies, like a visa-free trial. After it, check again. */
   until?: LocalDate;
@@ -78,7 +82,7 @@ const ALL_INDONESIA: EntryForm = { name: 'All Indonesia arrival card (customs an
 const IMUGA: EntryForm = { name: 'IMUGA traveller declaration', url: 'https://imuga.immigration.gov.mv/traveller', when: 'Within 4 days (96 hours) before you land.', hoursBefore: 96 };
 const INDIA_ARRIVAL: EntryForm = { name: 'India e-Arrival card', url: 'https://indianvisaonline.gov.in/earrival/', when: 'Within 3 days before you land. Free, every visit.', hoursBefore: 72 };
 const AIR_SUVIDHA: EntryForm = { name: 'Air Suvidha health self-declaration', url: 'https://airsuvidha.civilaviation.gov.in', when: 'Within 24 hours before you land.', hoursBefore: 24 };
-const NZTD: EntryForm = { name: 'New Zealand Traveller Declaration', url: 'https://www.travellerdeclaration.govt.nz', when: 'From 24 hours before your flight, by passport control at the latest. Free.', hoursBefore: 24 };
+const NZTD: EntryForm = { name: 'New Zealand Traveller Declaration', url: 'https://www.travellerdeclaration.govt.nz', when: 'From 24 hours before your flight, by passport control at the latest. Free.', hoursBefore: 24, fromDeparture: true };
 const MAURITIUS: EntryForm = { name: 'Mauritius All in One travel form', url: 'https://safemauritius.govmu.org/', when: 'Before you fly. Print it or keep the QR code for the airport.' };
 const VISIT_JAPAN: EntryForm = { name: 'Visit Japan Web (immigration and customs)', url: 'https://services.digital.go.jp/en/visit-japan-web/', when: 'Before you fly, to get through the airport faster.', optional: true };
 const BALI_LEVY = 'Bali charges foreign tourists a levy of IDR 150,000, paid online at lovebali.baliprov.go.id or on arrival.';
@@ -200,6 +204,7 @@ const RULES: Record<string, EntryRule> = {
     headline: 'No visa for up to 6 months',
     passport: 'At least 1 month left after you leave.',
     passportMonths: 1,
+    passportFromLeaving: true,
     source: govUk('hong-kong'),
     checked: CHECKED,
   },
@@ -275,6 +280,7 @@ const RULES: Record<string, EntryRule> = {
     forms: [NZTD],
     passport: 'At least 3 months left after you leave New Zealand.',
     passportMonths: 3,
+    passportFromLeaving: true,
     source: govUk('new-zealand'),
     checked: CHECKED,
   },
@@ -285,6 +291,7 @@ const RULES: Record<string, EntryRule> = {
     detail: 'Days in any Schengen country count together.',
     passport: 'Issued less than 10 years before you arrive, and at least 3 months left after you leave.',
     passportMonths: 3,
+    passportFromLeaving: true,
     notes: [EES, 'ETIAS, the EU travel authorisation, has not started yet.'],
     source: govUk('spain'),
     checked: CHECKED,
@@ -361,6 +368,7 @@ const RULES: Record<string, EntryRule> = {
     detail: 'Since July 2026 every traveller fills in an online traveller declaration before travelling.',
     passport: 'At least 30 days left after you leave, and 2 blank pages.',
     passportMonths: 1,
+    passportFromLeaving: true,
     notes: ['Children have extra document rules: check with South African Home Affairs.'],
     source: govUk('south-africa'),
     checked: CHECKED,
@@ -547,6 +555,7 @@ const RULES: Record<string, EntryRule> = {
     apply: { url: 'https://travel.state.gov/content/travel/en/us-visas/tourism-visit/visitor.html', cost: 'US$185 and up', takes: 'Months, mostly waiting for an interview', leadDays: 365 },
     passport: 'At least 6 months left after your stay, for most travellers.',
     passportMonths: 6,
+    passportFromLeaving: true,
     source: 'https://travel.state.gov/content/travel/en/us-visas/tourism-visit/visitor.html',
     checked: CHECKED,
   },
@@ -579,6 +588,7 @@ const RULES: Record<string, EntryRule> = {
     forms: [NZTD],
     passport: 'At least 3 months left after you leave New Zealand.',
     passportMonths: 3,
+    passportFromLeaving: true,
     source: 'https://www.immigration.govt.nz/new-zealand-visas',
     checked: CHECKED,
   },
@@ -589,6 +599,7 @@ const RULES: Record<string, EntryRule> = {
     apply: { how: 'Book through that country\'s visa centre in India.', cost: '€90 (children 6 to 12: €45)', takes: '15 days or more', leadDays: 60 },
     passport: 'Issued less than 10 years before you arrive, and at least 3 months left after you leave.',
     passportMonths: 3,
+    passportFromLeaving: true,
     notes: [EES, 'Travel insurance of at least €30,000 is part of the application.'],
     source: 'https://www.businesstoday.in/nri/visa/story/applying-for-a-schengen-visa-in-2026-costs-new-digital-rules-what-changes-what-remains-same-details-here-514997-2026-02-06',
     checked: CHECKED,
@@ -600,6 +611,7 @@ const RULES: Record<string, EntryRule> = {
     apply: { url: 'https://www.irishimmigration.ie', cost: '€60', takes: 'Several weeks', leadDays: 60 },
     passport: 'At least 6 months left after you leave.',
     passportMonths: 6,
+    passportFromLeaving: true,
     source: 'https://www.irishimmigration.ie',
     checked: CHECKED,
   },

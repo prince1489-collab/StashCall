@@ -166,6 +166,27 @@ describe('visa and form reminders', () => {
     expect(vn.problem).toBe('passportShort');
   });
 
+  it('counts some passport rules from leaving', () => {
+    // Schengen wants 3 months left after you leave: a 1-20 February trip
+    // needs the passport until 20 May, so 10 May is too short.
+    const t = trip('LHR', 'CDG', '2027-02-01T09:40', { returnFlight: { ...defaultFlight('2027-02-20T12:00', 'Europe/Paris', false), airport: 'CDG', destination: 'LHR' } });
+    t.flight = { ...t.flight!, timeZone: 'Europe/London' };
+    const pass = prepTasks(t, { insurance: 'annual', passportCountry: 'GB', passportExpires: '2027-05-10' }).find((x) => x.kind === 'passport')!;
+    expect(pass.months).toBe(3);
+    expect(pass.fromLeaving).toBe(true);
+    expect(pass.problem).toBe('passportShort');
+    const ok = prepTasks(t, { insurance: 'annual', passportCountry: 'GB', passportExpires: '2027-05-21' }).find((x) => x.kind === 'passport')!;
+    expect(ok.status).toBe('covered');
+  });
+
+  it("opens New Zealand's declaration 24 hours before take-off", () => {
+    // London 21:00 on 5 Feb, landing in Auckland 09:00 on 7 Feb.
+    const t = trip('LHR', 'AKL', '2027-02-05T21:00');
+    t.flight = { ...t.flight!, timeZone: 'Europe/London', lands: '2027-02-07T09:00' };
+    const plan = planEntryFormReminders(t, { owners: [{ id: 'x', name: 'Sam', passportCountry: 'GB' }] }, new Date('2027-01-01T00:00:00Z'));
+    expect(plan.map((r) => r.at.toISOString())).toEqual(['2027-02-04T21:30:00.000Z']);
+  });
+
   it('reminds about arrival forms the evening before, or once their window opens', () => {
     // London 10:00 on 20 Jan, landing in Delhi 23:30 the same day.
     const t = trip('LHR', 'DEL', '2027-01-20T10:00');

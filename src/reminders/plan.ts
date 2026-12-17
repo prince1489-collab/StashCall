@@ -259,7 +259,7 @@ function prepText(t: PrepTask): { title: string; body: string } {
     case 'passport':
       return {
         title: t.whose ? `Check ${t.whose}'s passport` : 'Check your passport',
-        body: `It runs out on ${shortDate(t.date!)}. ${passportRuleText(t.months)} Renewing can take weeks.`,
+        body: `It runs out on ${shortDate(t.date!)}. ${passportRuleText(t.months, t.fromLeaving)} Renewing can take weeks.`,
       };
   }
 }

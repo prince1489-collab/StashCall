@@ -33,6 +33,8 @@ export interface PrepTask {
   date?: LocalDate;
   /** For the passport task: months it must have left at the start, from the destinations' rules. */
   months?: number;
+  /** For the passport task: the months count from the end of the trip. */
+  fromLeaving?: boolean;
   /** For the visa task: the countries, passports and checked rules. */
   entry?: TripEntry;
   /** When the reminders for an open task go off, in time order. */
@@ -135,7 +137,8 @@ export function monthsText(months: number): string {
 }
 
 /** What the passport needs, as a sentence, for the passport task. */
-export function passportRuleText(months = PASSPORT_MONTHS): string {
+export function passportRuleText(months = PASSPORT_MONTHS, fromLeaving = false): string {
+  if (fromLeaving && months > 0) return `This trip needs ${monthsText(months)} left after you leave.`;
   if (months === PASSPORT_MONTHS) return 'Many countries want 6 months left when you arrive.';
   return months > 0 ? `This trip needs ${monthsText(months)} left when you arrive.` : 'This trip needs it valid for your whole stay.';
 }
@@ -194,10 +197,14 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
     const first = firstPassport(trip, prefs);
     const expires = first?.date;
     // The strictest rule among the destinations, when StashCall knows them all.
-    const ruled = entry.checks.length > 0 && entry.checks.every((c) => c.rule) ? entry.checks.map((c) => c.rule!.passportMonths) : [];
-    const months = ruled.length > 0 ? Math.max(...ruled) : PASSPORT_MONTHS;
-    // "Valid for the whole stay" (0 months) means past the last day.
-    const short = !!expires && !!dates && expires < (months > 0 ? addMonths(dates.start, months) : dates.end);
+    // Some count the months from arrival, some from leaving, and "valid for
+    // the whole stay" (0 months) means past the last day.
+    const ruled = entry.checks.length > 0 && entry.checks.every((c) => c.rule) ? entry.checks.map((c) => c.rule!) : [];
+    const rules = ruled.length > 0 ? ruled.map((r) => ({ months: r.passportMonths, fromLeaving: !!r.passportFromLeaving })) : [{ months: PASSPORT_MONTHS, fromLeaving: false }];
+    const needBy = (r: PassportRule) => (dates ? (r.months === 0 ? dates.end : addMonths(r.fromLeaving ? dates.end : dates.start, r.months)) : '');
+    const strictest = rules.reduce((a, b) => (needBy(b) > needBy(a) ? b : a));
+    const { months, fromLeaving } = strictest;
+    const short = !!expires && !!dates && expires < needBy(strictest);
     // An answer covers the passport it was given for. If someone else's now
     // runs out first (a new traveller, a new date), ask again.
     const answered = trip.passportCheckedFor === undefined || trip.passportCheckedFor === passportKey(first)
@@ -210,6 +217,7 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
         whose: first?.name,
         whoseId: first?.personId,
         months,
+        ...(fromLeaving && { fromLeaving }),
         ...(short && { problem: 'passportShort' as const }),
         // Only nag when we know there's a problem; an unknown date just shows on the card.
         ...(!short && { remindAt: [] }),
@@ -230,6 +238,11 @@ function visaDays(entry: TripEntry): number[] | undefined {
   const lead = Math.max(...leads);
   const again = Math.max(7, Math.round(lead / 3));
   return again < lead ? [lead, again] : [lead];
+}
+
+interface PassportRule {
+  months: number;
+  fromLeaving: boolean;
 }
 
 /** Which passport an answer was about: whose, and its date. */
