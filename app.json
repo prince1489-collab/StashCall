@@ -79,7 +79,8 @@
           "disableIOS": true
         }
       ],
-      "./plugins/withTextRecognitionModel"
+      "./plugins/withTextRecognitionModel",
+      "./plugins/withWorkManagerKeep"
     ],
     "owner": "prince1489",
     "extra": {
