@@ -28,6 +28,8 @@ export interface TripEntry {
   checks: EntryCheck[];
   /** People going whose passport country isn't known. An empty object is the household's own passport. */
   missing: { personId?: string; name?: string }[];
+  /** Flights abroad whose destination isn't known and that no hand-picked country covers yet. */
+  unknownLegs: number;
 }
 
 /** What the household told us about passports, for every trip. */
@@ -42,21 +44,38 @@ const countryOf = (code?: string) => (code ? AIRPORTS[code]?.country : undefined
 /** Needs nothing sorted before travel day. */
 const NOTHING_AHEAD = new Set(['none', 'visaFree', 'onArrival']);
 
+type Legs = Pick<Trip, 'flight' | 'returnFlight' | 'stops' | 'entryCountries'>;
+
+/** The flights out: the trip's first, then each stop's. */
+const legsOut = (trip: Legs) => [trip.flight, ...(trip.stops ?? []).map((s) => s.flight)].filter((f): f is FlightLeg => !!f);
+
 /**
- * Countries the trip goes to, from where its flights land. Home is where the
- * first flight leaves from. A country picked by hand wins over the flights.
+ * Countries the trip goes to, from where its flights land, plus any picked
+ * by hand for flights that don't say. Home is where the first flight leaves from.
  */
-export function tripCountries(trip: Pick<Trip, 'flight' | 'returnFlight' | 'stops' | 'entryCountries'>): string[] {
-  if (trip.entryCountries?.length) return trip.entryCountries;
+export function tripCountries(trip: Legs): string[] {
   const home = countryOf(trip.flight?.airport) ?? countryOf(trip.returnFlight?.destination);
-  const landed = [trip.flight?.destination, ...(trip.stops ?? []).map((s) => s.flight?.destination)]
-    .map(countryOf)
+  const landed = legsOut(trip)
+    .map((f) => countryOf(f.destination))
     .filter((c): c is string => !!c && c !== home);
-  return [...new Set(landed)];
+  return [...new Set([...landed, ...(trip.entryCountries ?? [])])];
 }
 
-function tripStart(trip: Trip): LocalDate | undefined {
-  return (trip.flight?.departure ?? trip.returnFlight?.departure)?.slice(0, 10);
+/** International flights out whose landing country StashCall can't tell, less those covered by a picked country. */
+export function unknownLegs(trip: Legs): number {
+  const unknown = legsOut(trip).filter((f) => f.international && !countryOf(f.destination)).length;
+  return Math.max(0, unknown - (trip.entryCountries?.length ?? 0));
+}
+
+/** The flight that lands in a country: the trip's first flight or a stop's. */
+function legInto(trip: Legs, country: string): FlightLeg | undefined {
+  return legsOut(trip).find((f) => countryOf(f.destination) === country);
+}
+
+/** When the trip gets to a country: its flight's landing day, else take-off day, else the trip's start. */
+function arrivalDay(trip: Trip, country: string): LocalDate | undefined {
+  const leg = legInto(trip, country);
+  return (leg?.lands ?? leg?.departure ?? trip.flight?.departure ?? trip.returnFlight?.departure)?.slice(0, 10);
 }
 
 export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
@@ -76,9 +95,10 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
     if (p.name) g.names.push(p.name);
     groups.set(key, g);
   }
-  const start = tripStart(trip);
   const checks: EntryCheck[] = [];
   for (const country of countries) {
+    // A temporary rule counts if it still applies the day the trip gets there.
+    const start = arrivalDay(trip, country);
     for (const g of groups.values()) {
       if (g.passport === country) continue; // Going home needs nothing.
       const found = entryRule(g.passport, country, { oci: g.oci });
@@ -86,7 +106,7 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
       checks.push({ country, passport: g.passport, ...(g.oci && { oci: true }), names: g.names, rule: lapsed ? undefined : found, ...(lapsed && { lapsed }) });
     }
   }
-  return { countries, checks, missing };
+  return { countries, checks, missing, unknownLegs: unknownLegs(trip) };
 }
 
 /**
@@ -96,7 +116,7 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs): TripEntry {
  */
 export function entryStatus(e: TripEntry): 'clear' | 'needed' | 'unknown' {
   if (e.checks.some((c) => c.rule && !NOTHING_AHEAD.has(c.rule.need))) return 'needed';
-  if (e.countries.length === 0 || e.missing.length > 0 || e.checks.some((c) => !c.rule)) return 'unknown';
+  if (e.countries.length === 0 || e.unknownLegs > 0 || e.missing.length > 0 || e.checks.some((c) => !c.rule)) return 'unknown';
   return 'clear';
 }
 
@@ -109,11 +129,6 @@ export function needsApplying(c: EntryCheck): boolean {
 function dayBefore(local: string): string {
   const [y, m, d] = local.slice(0, 10).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
-}
-
-/** The flight that lands in a country: the trip's first flight or a stop's. */
-function legInto(trip: Trip, country: string): FlightLeg | undefined {
-  return [trip.flight, ...(trip.stops ?? []).map((s) => s.flight)].find((f) => !!f && countryOf(f.destination) === country);
 }
 
 export interface FormReminder {

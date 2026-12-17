@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { planEntryFormReminders, planPrepReminders } from '../../reminders/plan';
-import { entryStatus, tripCountries, tripEntry } from '../entry';
+import { entryStatus, tripCountries, tripEntry, unknownLegs } from '../entry';
 import { allRules, entryRule } from '../entryRules';
 import { prepTasks } from '../prep';
 import { defaultFlight } from '../timeline';
@@ -30,8 +30,11 @@ describe('visa and entry rules', () => {
       stops: [{ id: 's1', flight: { ...defaultFlight('2027-02-09T10:00', 'Asia/Singapore', true), airport: 'SIN', destination: 'KUL' } }],
     } as Partial<Trip>);
     expect(tripCountries(stops)).toEqual(['SG', 'MY']);
-    // Picked by hand when the flight doesn't say where it lands.
-    expect(tripCountries({ ...trip('BOM', 'SGN'), entryCountries: ['TH'] })).toEqual(['TH']);
+    // Picked by hand when a flight doesn't say where it lands.
+    const unsaid = { ...trip('BOM', 'SGN'), flight: { ...trip('BOM', 'SGN').flight!, destination: undefined } };
+    expect(tripCountries({ ...unsaid, entryCountries: ['TH'] })).toEqual(['TH']);
+    expect(unknownLegs(unsaid)).toBe(1);
+    expect(unknownLegs({ ...unsaid, entryCountries: ['TH'] })).toBe(0);
   });
 
   it('tells an Indian passport going to Vietnam to get an e-visa', () => {
@@ -80,6 +83,27 @@ describe('visa and entry rules', () => {
     expect(later.checks[0].rule).toBeUndefined();
     expect(later.checks[0].lapsed).toBe(true);
     expect(entryStatus(later)).toBe('unknown');
+  });
+
+  it('keeps the task open while a later stop\'s country is unknown', () => {
+    const stops = trip('LHR', 'SIN', '2027-02-05T09:40', {
+      stops: [{ id: 's1', flight: { ...defaultFlight('2027-02-09T10:00', 'Asia/Singapore', true), airport: 'SIN' } }],
+    } as Partial<Trip>);
+    const e = tripEntry(stops, { passportCountry: 'GB' });
+    expect(e.countries).toEqual(['SG']);
+    expect(e.unknownLegs).toBe(1);
+    expect(entryStatus(e)).toBe('unknown');
+    expect(entryStatus(tripEntry({ ...stops, entryCountries: ['TH'] }, { passportCountry: 'GB' }))).toBe('clear');
+  });
+
+  it('judges a temporary rule by the day the trip gets to that country', () => {
+    // Singapore before Malaysia's trial ends, Kuala Lumpur after it.
+    const t = trip('BOM', 'SIN', '2026-12-20T09:00', {
+      stops: [{ id: 's1', flight: { ...defaultFlight('2027-01-10T10:00', 'Asia/Singapore', true), airport: 'SIN', destination: 'KUL' } }],
+    } as Partial<Trip>);
+    const my = tripEntry(t, { passportCountry: 'IN' }).checks.find((c) => c.country === 'MY')!;
+    expect(my.rule).toBeUndefined();
+    expect(my.lapsed).toBe(true);
   });
 
   it('asks when the passport or the country is unknown', () => {

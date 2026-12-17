@@ -134,7 +134,10 @@ function describe(t: PrepTask, data: AppData, act: {
       const pickPassport: Choice[] = missing
         ? [{ label: missing.name ? `Add ${missing.name}'s passport` : 'Add your passport', onPress: () => act.pick({ kind: 'passport', ...missing }) }]
         : [];
-      const pickCountry: Choice[] = entry && entry.countries.length === 0 ? [{ label: 'Pick country', onPress: () => act.pick({ kind: 'country' }) }] : [];
+      const pickCountry: Choice[] =
+        entry && (entry.countries.length === 0 || entry.unknownLegs > 0)
+          ? [{ label: entry.countries.length === 0 ? 'Pick country' : 'Add country', onPress: () => act.pick({ kind: 'country' }) }]
+          : [];
       if (t.status === 'todo') {
         const needed = entry?.checks.filter(needsApplying) ?? [];
         const lead = Math.max(0, ...needed.map((c) => c.rule!.apply?.leadDays ?? 0));
@@ -155,7 +158,9 @@ function describe(t: PrepTask, data: AppData, act: {
             ],
           };
         const ask = pickCountry.length > 0
-          ? 'Which country are you going to? StashCall shows its visa and entry rules.'
+          ? entry!.countries.length === 0
+            ? 'Which country are you going to? StashCall shows its visa and entry rules.'
+            : 'One of your flights doesn\'t say where it lands. Add that country to see its rules.'
           : missing
             ? 'Which passport do you travel on? StashCall shows the visa and entry rules for it.'
             : 'Check if you need a visa, e-visa or travel authorisation.';
@@ -242,7 +247,10 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
   const onPick = (code: string) => {
     if (!picking) return;
     if (picking.kind === 'country') {
-      update((d) => ({ ...d, trips: d.trips.map((x) => (x.id === trip.id ? { ...x, entryCountries: [code] } : x)) }));
+      update((d) => ({
+        ...d,
+        trips: d.trips.map((x) => (x.id === trip.id ? { ...x, entryCountries: [...new Set([...(x.entryCountries ?? []), code])] } : x)),
+      }));
     } else if (picking.personId) {
       const id = picking.personId;
       update((d) => updatePerson(d, id, { passportCountry: code }));
