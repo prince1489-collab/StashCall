@@ -364,7 +364,10 @@ export function fixDirection(d: TicketDetails, text: string): TicketDetails {
   const sections = labelledSections(text);
   if (sections) {
     const { dep, arr } = sections;
-    if (dep.airport && arr.airport && dep.airport.code !== arr.airport.code) [out.from, out.to] = [dep.airport, arr.airport];
+    // A section may name only a city: keep an airport the ticket already gave
+    // by its code (LGW, not London's first airport).
+    const known = (a: Airport) => [d.from, d.to].find((x) => x?.city === a.city) ?? a;
+    if (dep.airport && arr.airport && dep.airport.city !== arr.airport.city) [out.from, out.to] = [known(dep.airport), known(arr.airport)];
     if (out.departure && out.arrival && dep.time && arr.time && dep.time !== arr.time) {
       out.departure = out.departure.slice(0, 11) + dep.time;
       out.arrival = out.arrival.slice(0, 11) + arr.time;
@@ -418,10 +421,17 @@ function labelledSections(text: string): { dep: { airport?: Airport; time?: stri
   return { dep: part(depAt, arrAt), arr: part(arrAt, depAt) };
 }
 
-/** "Duration: 10 hours 20 minutes", "10h 20m", "Duration 2 hrs": in minutes. */
+/**
+ * The flight's own duration, "Duration: 10 hours 20 minutes", "Flight time
+ * 2h 05m", in minutes: only right after such a label, so "check in 2 hours
+ * before departure" never counts.
+ */
 function statedDuration(text: string): number | undefined {
-  const m = /\b(\d{1,2})\s*(?:hours?|hrs?|h)\b\.?\s*(?:(\d{1,2})\s*(?:minutes?|mins?|m)?\b)?/i.exec(text);
-  if (!m) return undefined;
+  const label = /\b(?:duration|flight\s+time|journey\s+time|travel\s+time)\b/i.exec(text);
+  if (!label) return undefined;
+  const after = text.slice(label.index + label[0].length, label.index + label[0].length + 60);
+  const m = /\b(\d{1,2})\s*(?:hours?|hrs?|h)\b\.?\s*(?:(\d{1,2})\s*(?:minutes?|mins?|m)?\b)?/i.exec(after);
+  if (!m || /before|check[\s-]?in|board/i.test(after.slice(0, m.index + m[0].length + 20))) return undefined;
   const total = Number(m[1]) * 60 + Number(m[2] ?? 0);
   return total >= 30 && total <= 20 * 60 ? total : undefined;
 }

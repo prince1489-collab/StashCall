@@ -55,6 +55,16 @@ describe('parseTicketText', () => {
     }
   });
 
+  it("doesn't take a check-in instruction for the flight's duration", () => {
+    const d = parseTicketText(['Flight BA117 LHR JFK', '19 February 2027', 'Departure 11:00', 'Arrival 14:00', 'Please check in 2 hours before departure'], today);
+    expect([d.departure, d.arrival]).toEqual(['2027-02-19T11:00', '2027-02-19T14:00']);
+  });
+
+  it('keeps an airport given by its code when the sections name only the city', () => {
+    const d = parseTicketText(['Flight U2123 LGW BCN', 'Departs:', '19 February 2027', 'London', '06:00', 'Arrives:', '19 February 2027', 'Barcelona', '09:00'], today);
+    expect([d.from?.code, d.to?.code]).toEqual(['LGW', 'BCN']);
+  });
+
   it('reads a boarding pass and skips the boarding time', () => {
     const blocks = ['BOARDING PASS', 'LGW → BCN', 'Flight EZY 8571', 'Date 05DEC', 'Boarding 06:10', 'Departure 06:50', 'Seat 12A'];
     const d = parseTicketText(blocks, today);
