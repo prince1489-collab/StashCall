@@ -342,11 +342,98 @@ export function parseTicketText(blocks: string[], today: Date = new Date()): Tic
     .filter((f): f is FlightDetails => !!f.departure)
     .sort((a, b) => (a.departure! < b.departure! ? -1 : 1));
 
-  const details: TicketDetails = flights.length >= 2 ? groupFlights(flights) : { ...parseFlight(flightText, today) };
+  const details: TicketDetails = flights.length >= 2 ? groupFlights(flights) : fixDirection({ ...parseFlight(flightText, today) }, flightText);
 
   const checkout = findCheckout(text, today);
   if (checkout) details.checkout = checkout;
   return details;
+}
+
+/**
+ * The phone can read a booking's two halves in either order, so a single
+ * flight can come out the wrong way round: Heathrow 07:05 first, then
+ * Mumbai 02:15. Two things on the ticket settle it:
+ * - "Mumbai to London" next to the flight number names the direction;
+ * - a stated duration ("10 hours 20") or plain sense (landing before take-off)
+ *   shows when the two times were swapped.
+ */
+export function fixDirection(d: TicketDetails, text: string): TicketDetails {
+  const out = { ...d };
+  // "Departs:" and "Arrives:" each with their own airport and time, in
+  // whichever order the phone read them.
+  const sections = labelledSections(text);
+  if (sections) {
+    const { dep, arr } = sections;
+    // A section may name only a city: keep an airport the ticket already gave
+    // by its code (LGW, not London's first airport).
+    const known = (a: Airport) => [d.from, d.to].find((x) => x?.city === a.city) ?? a;
+    if (dep.airport && arr.airport && dep.airport.city !== arr.airport.city) [out.from, out.to] = [known(dep.airport), known(arr.airport)];
+    if (out.departure && out.arrival && dep.time && arr.time && dep.time !== arr.time) {
+      out.departure = out.departure.slice(0, 11) + dep.time;
+      out.arrival = out.arrival.slice(0, 11) + arr.time;
+    }
+  }
+  // Direction: "<city> to <city>" within a line or two of the flight number.
+  const fn = out.flightNumber ? /^([A-Z0-9]{2})(\d+)$/.exec(out.flightNumber) : null;
+  const near = fn ? text.search(new RegExp(`\\b${fn[1]}\\s?-?\\s?${fn[2]}\\b`)) : -1;
+  if (out.from && out.to && near !== -1) {
+    const window = text.slice(near, near + 80);
+    for (const m of window.matchAll(/\bto\b/gi)) {
+      const before = airportHits(window.slice(0, m.index)).pop()?.airport;
+      const after = airportHits(window.slice(m.index + 2))[0]?.airport;
+      if (!before || !after) continue;
+      if (before.city === out.to.city && after.city === out.from.city) [out.from, out.to] = [out.to, out.from];
+      break;
+    }
+  }
+  // Times: compare take-off to landing, each in its airport's own time.
+  if (out.departure && out.arrival && out.from && out.to) {
+    const minutes = (dep: LocalDateTime, arr: LocalDateTime) =>
+      (zonedToInstant(arr, out.to!.timeZone).getTime() - zonedToInstant(dep, out.from!.timeZone).getTime()) / 60000;
+    const swapped = { departure: out.departure.slice(0, 11) + out.arrival.slice(11), arrival: out.arrival.slice(0, 11) + out.departure.slice(11) };
+    const now = minutes(out.departure, out.arrival);
+    const then = minutes(swapped.departure, swapped.arrival);
+    const stated = statedDuration(text);
+    const fits = (m: number) => m > 0 && m < 20 * 60;
+    const better = stated
+      ? Math.abs(then - stated) <= 30 && Math.abs(now - stated) > 60
+      : !fits(now) && fits(then);
+    if (better) Object.assign(out, swapped);
+  }
+  return out;
+}
+
+/** The first airport and time after "Departs" and after "Arrives", each up to the other label. */
+function labelledSections(text: string): { dep: { airport?: Airport; time?: string }; arr: { airport?: Airport; time?: string } } | undefined {
+  const depAt = /\bdepart(?:s|ure|ing)?\b\s*:/i.exec(text);
+  const arrAt = /\barriv(?:es|al|ing)?\b\s*:/i.exec(text);
+  if (!depAt || !arrAt) return undefined;
+  const part = (at: RegExpExecArray, other: RegExpExecArray) => {
+    const start = at.index + at[0].length;
+    const end = other.index > start ? Math.min(other.index, start + 150) : start + 150;
+    const body = text.slice(start, end);
+    const dates = findDates(body);
+    const time = findTimes(body).find(
+      (t) => !dates.some((f) => t.index < f.end && t.end > f.index) && !/board|gate|check[\s-]?in|clos/i.test(lineAt(body, t.index)),
+    )?.value;
+    return { airport: airportHits(body)[0]?.airport, time };
+  };
+  return { dep: part(depAt, arrAt), arr: part(arrAt, depAt) };
+}
+
+/**
+ * The flight's own duration, "Duration: 10 hours 20 minutes", "Flight time
+ * 2h 05m", in minutes: only right after such a label, so "check in 2 hours
+ * before departure" never counts.
+ */
+function statedDuration(text: string): number | undefined {
+  const label = /\b(?:duration|flight\s+time|journey\s+time|travel\s+time)\b/i.exec(text);
+  if (!label) return undefined;
+  const after = text.slice(label.index + label[0].length, label.index + label[0].length + 60);
+  const m = /\b(\d{1,2})\s*(?:hours?|hrs?|h)\b\.?\s*(?:(\d{1,2})\s*(?:minutes?|mins?|m)?\b)?/i.exec(after);
+  if (!m || /before|check[\s-]?in|board/i.test(after.slice(0, m.index + m[0].length + 20))) return undefined;
+  const total = Number(m[1]) * 60 + Number(m[2] ?? 0);
+  return total >= 30 && total <= 20 * 60 ? total : undefined;
 }
 
 /**

@@ -37,6 +37,34 @@ describe('parseTicketText', () => {
     expect(suggestTripName(d)).toBe('London in February');
   });
 
+  it('keeps the BA138 email the right way round whatever order the phone reads it in', () => {
+    const heading = 'BA138 Mumbai\nto London';
+    const dep = ['Departs:', 'Friday, 19 February\n2027', 'Chhatrapati\nShivaji\nMaharaj Intl', '02:15', 'BOM - Terminal 2'];
+    const arr = ['Arrives:', 'Friday, 19 February\n2027', 'Heathrow', '07:05', 'LHR - Terminal 5'];
+    const rest = ['Cabin:', 'Duration:', 'World', '10 hours 20', 'Eco'];
+    for (const blocks of [
+      [heading, ...arr, ...dep, ...rest],
+      ['Heathrow', '07:05', 'LHR - Terminal 5', heading, ...dep, 'Arrives:', 'Friday, 19 February\n2027', ...rest],
+      [heading, ...arr, ...dep],
+    ]) {
+      const d = parseTicketText(blocks, today);
+      expect([d.from?.code, d.to?.code, d.departure]).toEqual(['BOM', 'LHR', '2027-02-19T02:15']);
+      // A landing time read before take-off is left out rather than guessed.
+      if (d.arrival) expect(d.arrival).toBe('2027-02-19T07:05');
+      expect(suggestTripName(d)).toBe('London in February');
+    }
+  });
+
+  it("doesn't take a check-in instruction for the flight's duration", () => {
+    const d = parseTicketText(['Flight BA117 LHR JFK', '19 February 2027', 'Departure 11:00', 'Arrival 14:00', 'Please check in 2 hours before departure'], today);
+    expect([d.departure, d.arrival]).toEqual(['2027-02-19T11:00', '2027-02-19T14:00']);
+  });
+
+  it('keeps an airport given by its code when the sections name only the city', () => {
+    const d = parseTicketText(['Flight U2123 LGW BCN', 'Departs:', '19 February 2027', 'London', '06:00', 'Arrives:', '19 February 2027', 'Barcelona', '09:00'], today);
+    expect([d.from?.code, d.to?.code]).toEqual(['LGW', 'BCN']);
+  });
+
   it('reads a boarding pass and skips the boarding time', () => {
     const blocks = ['BOARDING PASS', 'LGW → BCN', 'Flight EZY 8571', 'Date 05DEC', 'Boarding 06:10', 'Departure 06:50', 'Seat 12A'];
     const d = parseTicketText(blocks, today);
