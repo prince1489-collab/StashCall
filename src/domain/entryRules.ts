@@ -34,12 +34,16 @@ export interface EntryForm {
   when: string;
   /** How many hours before landing it can be filled in, when there is a window. */
   hoursBefore?: number;
+  /** True when the window counts from the flight's departure, not its landing. */
+  fromDeparture?: boolean;
   /** True when it's worth doing but not required. */
   optional?: boolean;
 }
 
 export interface EntryRule {
   need: EntryNeed;
+  /** The longest stay this rule covers, in days, when it has a limit. */
+  maxDays?: number;
   /** Short: "e-visa needed", "No visa for up to 30 days". */
   headline: string;
   /** A sentence or two more. */
@@ -58,6 +62,8 @@ export interface EntryRule {
   passport: string;
   /** Months the passport must still have left on arrival (0: just the stay). */
   passportMonths: number;
+  /** True when those months count from leaving the country, not arriving. */
+  passportFromLeaving?: boolean;
   notes?: string[];
   /** The last day a temporary rule applies, like a visa-free trial. After it, check again. */
   until?: LocalDate;
@@ -76,7 +82,7 @@ const ALL_INDONESIA: EntryForm = { name: 'All Indonesia arrival card (customs an
 const IMUGA: EntryForm = { name: 'IMUGA traveller declaration', url: 'https://imuga.immigration.gov.mv/traveller', when: 'Within 4 days (96 hours) before you land.', hoursBefore: 96 };
 const INDIA_ARRIVAL: EntryForm = { name: 'India e-Arrival card', url: 'https://indianvisaonline.gov.in/earrival/', when: 'Within 3 days before you land. Free, every visit.', hoursBefore: 72 };
 const AIR_SUVIDHA: EntryForm = { name: 'Air Suvidha health self-declaration', url: 'https://airsuvidha.civilaviation.gov.in', when: 'Within 24 hours before you land.', hoursBefore: 24 };
-const NZTD: EntryForm = { name: 'New Zealand Traveller Declaration', url: 'https://www.travellerdeclaration.govt.nz', when: 'From 24 hours before your flight, by passport control at the latest. Free.', hoursBefore: 24 };
+const NZTD: EntryForm = { name: 'New Zealand Traveller Declaration', url: 'https://www.travellerdeclaration.govt.nz', when: 'From 24 hours before your flight, by passport control at the latest. Free.', hoursBefore: 24, fromDeparture: true };
 const MAURITIUS: EntryForm = { name: 'Mauritius All in One travel form', url: 'https://safemauritius.govmu.org/', when: 'Before you fly. Print it or keep the QR code for the airport.' };
 const VISIT_JAPAN: EntryForm = { name: 'Visit Japan Web (immigration and customs)', url: 'https://services.digital.go.jp/en/visit-japan-web/', when: 'Before you fly, to get through the airport faster.', optional: true };
 const BALI_LEVY = 'Bali charges foreign tourists a levy of IDR 150,000, paid online at lovebali.baliprov.go.id or on arrival.';
@@ -86,6 +92,7 @@ const RULES: Record<string, EntryRule> = {
   // ---------- British passport (source: GOV.UK foreign travel advice) ----------
   'GB:AE': {
     need: 'onArrival',
+    maxDays: 90,
     headline: 'Free visa on arrival',
     detail: 'Stamped at immigration: up to 90 days in any 180.',
     passport: 'At least 6 months left when you arrive.',
@@ -95,6 +102,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:TH': {
     need: 'visaFree',
+    maxDays: 30,
     headline: 'No visa for up to 30 days',
     forms: [TDAC],
     passport: 'At least 6 months left when you arrive, and a blank page.',
@@ -104,6 +112,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:SG': {
     need: 'visaFree',
+    maxDays: 30,
     headline: 'No visa needed',
     detail: 'The officer sets your stay, usually 30 to 90 days.',
     forms: [SGAC],
@@ -114,6 +123,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:VN': {
     need: 'visaFree',
+    maxDays: 45,
     headline: 'No visa for up to 45 days',
     detail: 'For longer, get an e-visa for up to 90 days at evisa.gov.vn (US$25 single entry, US$50 multiple).',
     passport: 'At least 6 months left when you arrive, and 2 blank pages.',
@@ -124,6 +134,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:MY': {
     need: 'visaFree',
+    maxDays: 90,
     headline: 'No visa for up to 90 days',
     forms: [MDAC],
     passport: 'At least 6 months left when you arrive.',
@@ -133,6 +144,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:ID': {
     need: 'onArrival',
+    maxDays: 30,
     headline: 'Visa on arrival, IDR 500,000',
     detail: '30 days, paid at the airport by cash or card. Or apply online a week ahead (e-VOA) to skip the queue.',
     apply: { url: 'https://evisa.imigrasi.go.id', cost: 'IDR 500,000', leadDays: 7 },
@@ -145,6 +157,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:LK': {
     need: 'eta',
+    maxDays: 30,
     headline: 'Free ETA needed',
     detail: 'An online travel authorisation for 30 days. Apply before you fly.',
     apply: { url: 'https://www.eta.gov.lk/slvisa/', cost: 'Free', leadDays: 7 },
@@ -155,6 +168,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:MV': {
     need: 'onArrival',
+    maxDays: 30,
     headline: 'Free visa on arrival',
     detail: '30 days.',
     forms: [IMUGA],
@@ -176,6 +190,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:JP': {
     need: 'visaFree',
+    maxDays: 90,
     headline: 'No visa for up to 90 days',
     forms: [VISIT_JAPAN],
     passport: 'Valid for your whole stay, with a blank page.',
@@ -185,14 +200,17 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:HK': {
     need: 'visaFree',
+    maxDays: 180,
     headline: 'No visa for up to 6 months',
     passport: 'At least 1 month left after you leave.',
     passportMonths: 1,
+    passportFromLeaving: true,
     source: govUk('hong-kong'),
     checked: CHECKED,
   },
   'GB:QA': {
     need: 'onArrival',
+    maxDays: 30,
     headline: 'Free visa waiver on arrival',
     detail: 'Up to 30 days.',
     passport: 'At least 6 months left when you arrive.',
@@ -202,6 +220,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:SA': {
     need: 'evisa',
+    maxDays: 90,
     headline: 'Tourist e-visa needed',
     detail: 'Apply online before you go, or get it on arrival at any international airport. Valid a year, up to 90 days in Saudi.',
     apply: { url: 'https://visa.visitsaudi.com/', leadDays: 7 },
@@ -212,6 +231,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:TR': {
     need: 'visaFree',
+    maxDays: 90,
     headline: 'No visa for up to 90 days',
     detail: '90 days in any 180.',
     passport: 'At least 150 days left when you arrive, and a blank page.',
@@ -221,6 +241,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:US': {
     need: 'eta',
+    maxDays: 90,
     headline: 'ESTA needed',
     detail: 'An online travel authorisation, valid 2 years. Only use the official site: others charge more.',
     apply: { url: 'https://esta.cbp.dhs.gov/', cost: 'About US$41', takes: 'Usually within 3 days', leadDays: 21 },
@@ -252,21 +273,25 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:NZ': {
     need: 'eta',
+    maxDays: 90,
     headline: 'NZeTA needed',
     detail: 'An online travel authorisation, valid 2 years, plus the tourist levy paid with it.',
     apply: { url: 'https://www.immigration.govt.nz/new-zealand-visas/apply-for-a-visa/about-visa/nzeta', takes: 'Up to 72 hours', leadDays: 14 },
     forms: [NZTD],
     passport: 'At least 3 months left after you leave New Zealand.',
     passportMonths: 3,
+    passportFromLeaving: true,
     source: govUk('new-zealand'),
     checked: CHECKED,
   },
   'GB:SCHENGEN': {
     need: 'visaFree',
+    maxDays: 90,
     headline: 'No visa for up to 90 days in 180',
     detail: 'Days in any Schengen country count together.',
     passport: 'Issued less than 10 years before you arrive, and at least 3 months left after you leave.',
     passportMonths: 3,
+    passportFromLeaving: true,
     notes: [EES, 'ETIAS, the EU travel authorisation, has not started yet.'],
     source: govUk('spain'),
     checked: CHECKED,
@@ -293,6 +318,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:EG': {
     need: 'onArrival',
+    maxDays: 30,
     headline: 'Visa on arrival, US$30 cash',
     detail: 'Or get the e-visa before you go. In Cairo the airport visa is digital, US$36 by card.',
     apply: { url: 'https://visa2egypt.gov.eg', leadDays: 14 },
@@ -304,6 +330,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:KR': {
     need: 'visaFree',
+    maxDays: 90,
     headline: 'No visa for up to 90 days',
     detail: 'No K-ETA needed until the end of 2027.',
     forms: [{ name: 'Korea e-Arrival card', url: 'https://www.e-arrivalcard.go.kr/portal/main/index.do', when: 'Within 3 days before you land, or on paper.', hoursBefore: 72, optional: true }],
@@ -314,6 +341,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:CN': {
     need: 'visaFree',
+    maxDays: 30,
     headline: 'No visa for up to 30 days',
     detail: 'For tourism, business and visiting family, until the end of 2028.',
     passport: 'At least 6 months left when you arrive, and 2 blank pages.',
@@ -324,6 +352,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:MU': {
     need: 'visaFree',
+    maxDays: 60,
     headline: 'No visa for up to 60 days',
     forms: [MAURITIUS],
     passport: 'Valid for your whole stay, with a blank page.',
@@ -334,10 +363,12 @@ const RULES: Record<string, EntryRule> = {
   },
   'GB:ZA': {
     need: 'visaFree',
+    maxDays: 90,
     headline: 'No visa for up to 90 days',
     detail: 'Since July 2026 every traveller fills in an online traveller declaration before travelling.',
     passport: 'At least 30 days left after you leave, and 2 blank pages.',
     passportMonths: 1,
+    passportFromLeaving: true,
     notes: ['Children have extra document rules: check with South African Home Affairs.'],
     source: govUk('south-africa'),
     checked: CHECKED,
@@ -368,6 +399,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'IN:TH': {
     need: 'visaFree',
+    maxDays: 30,
     headline: 'No visa for up to 30 days',
     forms: [TDAC],
     passport: 'At least 6 months left when you arrive.',
@@ -388,6 +420,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'IN:VN': {
     need: 'evisa',
+    maxDays: 90,
     headline: 'e-visa needed',
     detail: 'Up to 90 days. Apply on the official site only: other sites charge more.',
     apply: { url: 'https://evisa.gov.vn', cost: 'US$25 single entry, US$50 multiple', takes: 'About 3 working days', leadDays: 21 },
@@ -399,6 +432,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'IN:MY': {
     need: 'visaFree',
+    maxDays: 30,
     headline: 'No visa for up to 30 days',
     detail: 'A trial that runs to 31 December 2026, unless Malaysia extends it.',
     forms: [MDAC],
@@ -410,6 +444,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'IN:ID': {
     need: 'onArrival',
+    maxDays: 30,
     headline: 'Visa on arrival, IDR 500,000',
     detail: '30 days for tourism. Or apply online a week ahead (e-VOA) to skip the queue.',
     apply: { url: 'https://evisa.imigrasi.go.id', cost: 'IDR 500,000', leadDays: 7 },
@@ -422,6 +457,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'IN:LK': {
     need: 'eta',
+    maxDays: 30,
     headline: 'Free ETA',
     detail: '30 days for tourism. Apply online before you fly to save time at the airport.',
     apply: { url: 'https://www.eta.gov.lk/slvisa/', cost: 'Free', leadDays: 7 },
@@ -463,6 +499,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'IN:HK': {
     need: 'eta',
+    maxDays: 14,
     headline: 'Free Pre-arrival Registration needed',
     detail: 'Then up to 14 days per visit, for 6 months.',
     apply: { url: 'https://www.gov.hk/en/apps/immdes2indianparreg.htm', cost: 'Free', leadDays: 7 },
@@ -473,6 +510,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'IN:QA': {
     need: 'visaFree',
+    maxDays: 30,
     headline: 'No visa for up to 30 days',
     detail: 'You need a return ticket and a hotel booked through Discover Qatar.',
     passport: 'At least 6 months left when you arrive.',
@@ -517,6 +555,7 @@ const RULES: Record<string, EntryRule> = {
     apply: { url: 'https://travel.state.gov/content/travel/en/us-visas/tourism-visit/visitor.html', cost: 'US$185 and up', takes: 'Months, mostly waiting for an interview', leadDays: 365 },
     passport: 'At least 6 months left after your stay, for most travellers.',
     passportMonths: 6,
+    passportFromLeaving: true,
     source: 'https://travel.state.gov/content/travel/en/us-visas/tourism-visit/visitor.html',
     checked: CHECKED,
   },
@@ -549,6 +588,7 @@ const RULES: Record<string, EntryRule> = {
     forms: [NZTD],
     passport: 'At least 3 months left after you leave New Zealand.',
     passportMonths: 3,
+    passportFromLeaving: true,
     source: 'https://www.immigration.govt.nz/new-zealand-visas',
     checked: CHECKED,
   },
@@ -559,6 +599,7 @@ const RULES: Record<string, EntryRule> = {
     apply: { how: 'Book through that country\'s visa centre in India.', cost: '€90 (children 6 to 12: €45)', takes: '15 days or more', leadDays: 60 },
     passport: 'Issued less than 10 years before you arrive, and at least 3 months left after you leave.',
     passportMonths: 3,
+    passportFromLeaving: true,
     notes: [EES, 'Travel insurance of at least €30,000 is part of the application.'],
     source: 'https://www.businesstoday.in/nri/visa/story/applying-for-a-schengen-visa-in-2026-costs-new-digital-rules-what-changes-what-remains-same-details-here-514997-2026-02-06',
     checked: CHECKED,
@@ -570,11 +611,13 @@ const RULES: Record<string, EntryRule> = {
     apply: { url: 'https://www.irishimmigration.ie', cost: '€60', takes: 'Several weeks', leadDays: 60 },
     passport: 'At least 6 months left after you leave.',
     passportMonths: 6,
+    passportFromLeaving: true,
     source: 'https://www.irishimmigration.ie',
     checked: CHECKED,
   },
   'IN:EG': {
     need: 'evisa',
+    maxDays: 30,
     headline: 'e-visa needed',
     detail: '30 days. Apply on the official site.',
     apply: { url: 'https://visa2egypt.gov.eg', cost: 'US$25 single entry', leadDays: 14 },
@@ -585,6 +628,7 @@ const RULES: Record<string, EntryRule> = {
   },
   'IN:MU': {
     need: 'visaFree',
+    maxDays: 90,
     headline: 'No visa for up to 90 days',
     forms: [MAURITIUS],
     passport: 'Valid for your whole stay.',

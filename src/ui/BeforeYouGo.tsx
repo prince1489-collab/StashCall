@@ -6,7 +6,7 @@ import { needsApplying } from '../domain/entry';
 import type { EntryCheck } from '../domain/entry';
 import type { EntryNeed } from '../domain/entryRules';
 import { updatePerson } from '../domain/people';
-import { addDoc, docsFor, prepTasks, removeDoc, setPrep, shortDate } from '../domain/prep';
+import { addDoc, docsFor, monthsText, passportRuleText, prepTasks, removeDoc, setPrep, shortDate } from '../domain/prep';
 import type { PrepTask } from '../domain/prep';
 import { instantToZoned } from '../domain/time';
 import type { InsuranceCover, PrepKind, PrepStatus, Trip } from '../domain/types';
@@ -134,7 +134,10 @@ function describe(t: PrepTask, data: AppData, act: {
       const pickPassport: Choice[] = missing
         ? [{ label: missing.name ? `Add ${missing.name}'s passport` : 'Add your passport', onPress: () => act.pick({ kind: 'passport', ...missing }) }]
         : [];
-      const pickCountry: Choice[] = entry && entry.countries.length === 0 ? [{ label: 'Pick country', onPress: () => act.pick({ kind: 'country' }) }] : [];
+      const pickCountry: Choice[] =
+        entry && (entry.countries.length === 0 || entry.unknownLegs > 0)
+          ? [{ label: entry.countries.length === 0 ? 'Pick country' : 'Add country', onPress: () => act.pick({ kind: 'country' }) }]
+          : [];
       if (t.status === 'todo') {
         const needed = entry?.checks.filter(needsApplying) ?? [];
         const lead = Math.max(0, ...needed.map((c) => c.rule!.apply?.leadDays ?? 0));
@@ -154,8 +157,12 @@ function describe(t: PrepTask, data: AppData, act: {
               ...pickPassport,
             ],
           };
-        const ask = pickCountry.length > 0
-          ? 'Which country are you going to? StashCall shows its visa and entry rules.'
+        const ask = entry?.checks.some((c) => c.overstay)
+          ? 'Your stay is longer than visa-free entry allows. Check which visa you need on the official site.'
+          : pickCountry.length > 0
+          ? entry!.countries.length === 0
+            ? 'Which country are you going to? StashCall shows its visa and entry rules.'
+            : 'One of your flights doesn\'t say where it lands. Add that country to see its rules.'
           : missing
             ? 'Which passport do you travel on? StashCall shows the visa and entry rules for it.'
             : 'Check if you need a visa, e-visa or travel authorisation.';
@@ -195,13 +202,13 @@ function describe(t: PrepTask, data: AppData, act: {
       if (t.status === 'covered')
         return {
           title: 'Passport',
-          hint: `${t.whose ? `${whose} runs out first, on ${shortDate(t.date!)}. That's` : `Valid until ${shortDate(t.date!)},`} more than 6 months after you travel.`,
+          hint: `${t.whose ? `${whose} runs out first, on ${shortDate(t.date!)}. That's` : `Valid until ${shortDate(t.date!)},`} ${(t.months ?? 6) > 0 ? `more than ${monthsText(t.months ?? 6)} after ${t.fromLeaving ? 'this trip ends' : 'you travel'}` : 'after this trip ends'}.`,
           choices: [{ label: 'Change date', onPress: setExpiry }],
         };
       if (t.problem === 'passportShort' && t.status === 'todo')
         return {
           title: 'Check your passport',
-          hint: `${whose} runs out on ${shortDate(t.date!)}, less than 6 months after this trip starts. Some countries refuse entry, and renewing can take weeks. ${when ?? ''}`,
+          hint: `${whose} runs out on ${shortDate(t.date!)}, ${(t.months ?? 6) > 0 ? `less than ${monthsText(t.months ?? 6)} after this trip ${t.fromLeaving ? 'ends' : 'starts'}` : 'before this trip ends'}. You could be refused entry, and renewing can take weeks. ${when ?? ''}`,
           choices: [
             { label: 'Renewed: new date', onPress: setExpiry },
             { label: "Checked, it's fine", onPress: () => act.set('passport', 'done') },
@@ -210,7 +217,7 @@ function describe(t: PrepTask, data: AppData, act: {
       if (t.status === 'todo')
         return {
           title: 'Check your passport',
-          hint: 'Many countries want 6 months left when you arrive. Add the expiry date of the passport that runs out first.',
+          hint: `${passportRuleText(t.months, t.fromLeaving)} Add the expiry date of the passport that runs out first.`,
           choices: [
             { label: 'Add expiry date', onPress: setExpiry },
             { label: "It's fine", onPress: () => act.set('passport', 'done') },
@@ -242,7 +249,10 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
   const onPick = (code: string) => {
     if (!picking) return;
     if (picking.kind === 'country') {
-      update((d) => ({ ...d, trips: d.trips.map((x) => (x.id === trip.id ? { ...x, entryCountries: [code] } : x)) }));
+      update((d) => ({
+        ...d,
+        trips: d.trips.map((x) => (x.id === trip.id ? { ...x, entryCountries: [...new Set([...(x.entryCountries ?? []), code])] } : x)),
+      }));
     } else if (picking.personId) {
       const id = picking.personId;
       update((d) => updatePerson(d, id, { passportCountry: code }));

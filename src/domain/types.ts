@@ -191,7 +191,7 @@ export interface Trip {
   passportCheckedFor?: string;
   /** When the visa for this trip runs out, if the user told us. */
   visaExpires?: LocalDate;
-  /** Countries the trip goes to, picked by hand when the flights don't say (ISO codes). */
+  /** Countries picked by hand for flights that don't say where they land (ISO codes), added to the flights' own. */
   entryCountries?: string[];
   /** Item ids ticked off, keyed by timeline step (see tickKey: the kind, plus the stop on a multi-stop trip). */
   ticked: Partial<Record<string, string[]>>;

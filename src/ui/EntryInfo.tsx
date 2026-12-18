@@ -58,6 +58,12 @@ export function EntryInfo({ entry, compact }: { entry: TripEntry; compact?: bool
           <View key={key} style={styles.check}>
             {h ? <Text style={styles.where}>{h}</Text> : null}
             <Text style={styles.headline}>{r.headline}</Text>
+            {c.overstay ? (
+              <Text style={styles.warn}>
+                Your stay of {c.overstay} days is longer than the {r.maxDays} this covers: you&apos;ll need a visa for a longer stay. Check the
+                official site.
+              </Text>
+            ) : null}
             {compact ? null : (
               <>
                 {r.detail ? <Text style={styles.text}>{r.detail}</Text> : null}
@@ -115,6 +121,7 @@ const styles = StyleSheet.create({
   block: { gap: 2, marginTop: space.xs },
   formName: { fontSize: 14, fontWeight: '600', color: colors.text },
   link: { fontSize: 14, color: colors.accent, fontWeight: '600', paddingVertical: 2 },
+  warn: { fontSize: 14, color: colors.warn, lineHeight: 20, fontWeight: '600' },
   checked: { fontSize: 12, color: colors.muted, lineHeight: 17, marginTop: space.xs },
   sourceLink: { color: colors.accent, textDecorationLine: 'underline' },
 });
