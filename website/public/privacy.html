@@ -52,6 +52,9 @@
 <h2>AI reading of booking emails</h2>
 <p>If StashCall can't read a booking email itself, its text is sent to Anthropic's Claude to find the flight and hotel details. This includes the email's text and the text read from its PDFs and pictures, not the files themselves. It happens only after StashCall's own reader finds nothing, and you still check the details before anything is saved. <a href="https://www.anthropic.com/legal/privacy">Anthropic</a> doesn't use it to train its models, and keeps it only for a short time under its commercial terms.</p>
 
+<h2>AI summaries of visa and entry rules</h2>
+<p>StashCall shows visa and entry rules it has checked itself for common trips. For a passport and country it hasn't checked, you can tap <strong>Get an AI summary</strong>. Only the two country codes (for example "US" and "VN") and whether you have an OCI card are sent, through our server, to Anthropic's Claude, which searches the web for the current rules. No names, dates or bookings are sent. The summary is kept on your phone. <a href="https://www.anthropic.com/legal/privacy">Anthropic</a> doesn't use it to train its models.</p>
+
 <h2>Live flight status and traffic</h2>
 <p>To check for delays, StashCall sends a flight number, date and departure airport, through our server, to <a href="https://aerodatabox.com/">AeroDataBox</a> (via RapidAPI). No names or booking references are sent.</p>
 <p>To estimate drive times with traffic, StashCall sends two map points (for example home and the airport), through our server, to <a href="https://policies.google.com/privacy">Google's Routes service</a>. No names, addresses you typed, or flight details are sent.</p>

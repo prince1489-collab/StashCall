@@ -108,3 +108,20 @@ sure it also happens when none do, as the privacy policy promises.
 It runs every night at 03:17 UTC. To see it ran: **Integrations → Cron**
 (or **Database → Cron**) → `stashcall-inbox-cleanup` → history.
 
+
+## 8. AI summaries of visa rules (optional)
+
+For a passport and destination StashCall hasn't checked by hand, the Visa
+task on Before you go offers **Get an AI summary**
+(`supabase/functions/entry-rules`). It uses the same `ANTHROPIC_API_KEY`
+as step 6, so do that first.
+
+1. **Edge Functions → Deploy a new function → Via editor**, name it
+   `entry-rules`, paste `supabase/functions/entry-rules/index.ts`, and
+   **Deploy**. Leave **Verify JWT** on.
+
+Only members of a household can use it. It sends only the two country
+codes and whether there's an OCI card, never names or bookings. Claude
+searches the web, so each summary costs a few US cents more than an
+email; the phone keeps each answer for 60 days. The privacy policy section
+"AI summaries of visa and entry rules" covers it.

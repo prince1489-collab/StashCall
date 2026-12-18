@@ -1,7 +1,9 @@
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { countryName, passportName } from '../domain/countries';
 import type { EntryCheck, TripEntry } from '../domain/entry';
+import { entryRule } from '../domain/entryRules';
 import { shortDate } from '../domain/prep';
 import { colors, space } from './theme';
 
@@ -22,8 +24,22 @@ function heading(c: EntryCheck, entry: TripEntry): string {
  * to apply for and where, forms to fill in before landing, the passport
  * rule, and when StashCall last checked. `compact` shows the headlines only.
  */
-export function EntryInfo({ entry, compact }: { entry: TripEntry; compact?: boolean }) {
+export function EntryInfo({ entry, compact, onAskAI }: {
+  entry: TripEntry;
+  compact?: boolean;
+  /** Asks the AI helper about a check StashCall hasn't checked; resolves to a problem to show, if any. */
+  onAskAI?: (c: EntryCheck) => Promise<string | undefined>;
+}) {
+  const [asking, setAsking] = useState<string | null>(null);
+  const [problems, setProblems] = useState<Record<string, string>>({});
   if (entry.checks.length === 0) return null;
+  const ask = async (key: string, c: EntryCheck) => {
+    if (!onAskAI || asking) return;
+    setAsking(key);
+    const problem = await onAskAI(c);
+    setAsking(null);
+    setProblems((p) => ({ ...p, [key]: problem ?? '' }));
+  };
   return (
     <View style={styles.list}>
       {entry.checks.map((c) => {
@@ -49,6 +65,19 @@ export function EntryInfo({ entry, compact }: { entry: TripEntry; compact?: bool
                       GOV.UK travel advice
                     </Text>
                   ) : null}
+                  {onAskAI && !tooEarly(c) ? (
+                    asking === key ? (
+                      <View style={styles.asking}>
+                        <ActivityIndicator size="small" color={colors.accent} />
+                        <Text style={styles.text}>Searching official sites, this takes up to a minute…</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.link} onPress={() => ask(key, c)} accessibilityRole="button">
+                        Get an AI summary
+                      </Text>
+                    )
+                  ) : null}
+                  {problems[key] ? <Text style={styles.text}>{problems[key]}</Text> : null}
                 </>
               )}
             </View>
@@ -57,7 +86,10 @@ export function EntryInfo({ entry, compact }: { entry: TripEntry; compact?: bool
         return (
           <View key={key} style={styles.check}>
             {h ? <Text style={styles.where}>{h}</Text> : null}
-            <Text style={styles.headline}>{r.headline}</Text>
+            <Text style={styles.headline}>
+              {r.ai ? 'AI summary: ' : ''}
+              {r.headline}
+            </Text>
             {c.overstay ? (
               <Text style={styles.warn}>
                 Your stay of {c.overstay} days is longer than the {r.maxDays} this covers: you&apos;ll need a visa for a longer stay. Check the
@@ -96,12 +128,14 @@ export function EntryInfo({ entry, compact }: { entry: TripEntry; compact?: bool
                     {n}
                   </Text>
                 ))}
-                <Text style={styles.checked}>
-                  Checked by StashCall on {shortDate(r.checked)}. Rules change: confirm on the{' '}
+                <Text style={[styles.checked, r.ai && styles.aiWarn]}>
+                  {r.ai
+                    ? `AI summary from the web on ${shortDate(r.checked)}, not checked by StashCall. Check the `
+                    : `Checked by StashCall on ${shortDate(r.checked)}. Rules change: confirm on the `}
                   <Text style={styles.sourceLink} onPress={() => open(r.source)} accessibilityRole="link">
-                    official source
+                    {r.ai ? 'source it used' : 'official source'}
                   </Text>
-                  .
+                  {r.ai ? ' and the official site before you rely on it.' : '.'}
                 </Text>
               </>
             )}
@@ -110,6 +144,15 @@ export function EntryInfo({ entry, compact }: { entry: TripEntry; compact?: bool
       })}
     </View>
   );
+}
+
+/**
+ * A temporary rule StashCall checked ends before the trip but still applies
+ * today: an AI summary now would only describe it again, so don't offer one.
+ */
+function tooEarly(c: EntryCheck): boolean {
+  const until = c.lapsed ? entryRule(c.passport, c.country, { oci: c.oci })?.until : undefined;
+  return !!until && new Date().toISOString().slice(0, 10) <= until;
 }
 
 const styles = StyleSheet.create({
@@ -124,4 +167,6 @@ const styles = StyleSheet.create({
   warn: { fontSize: 14, color: colors.warn, lineHeight: 20, fontWeight: '600' },
   checked: { fontSize: 12, color: colors.muted, lineHeight: 17, marginTop: space.xs },
   sourceLink: { color: colors.accent, textDecorationLine: 'underline' },
+  aiWarn: { color: colors.warn },
+  asking: { flexDirection: 'row', alignItems: 'center', gap: space.s },
 });

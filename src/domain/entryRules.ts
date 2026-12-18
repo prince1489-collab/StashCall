@@ -69,6 +69,8 @@ export interface EntryRule {
   until?: LocalDate;
   source: string;
   checked: LocalDate;
+  /** Written by AI from the web, not checked by StashCall: shown with a warning, never ticks anything off. */
+  ai?: boolean;
 }
 
 const CHECKED = '2026-12-17';

@@ -16,6 +16,9 @@ import type { AppData } from '../storage/store';
 import { CountryPicker } from './CountryPicker';
 import { DocPhotos } from './DocPhotos';
 import { EntryInfo } from './EntryInfo';
+import { askEntryAI } from '../entry/askAI';
+import { aiKey } from '../domain/entry';
+import { supabase } from '../sync/client';
 import { formatLocalDate, pickDate } from './Form';
 import { colors, space } from './theme';
 
@@ -246,6 +249,17 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
     pick: setPicking,
     tripId: trip.id,
   };
+  const sb = supabase();
+  const askAI = async (c: EntryCheck): Promise<string | undefined> => {
+    const r = await askEntryAI(sb!, c.passport, c.country, c.oci);
+    if ('rule' in r) {
+      await update((d) => ({ ...d, entryAI: { ...d.entryAI, [aiKey(c.passport, c.country, c.oci)]: r.rule } }));
+      return undefined;
+    }
+    if (r.problem === 'household') return 'AI summaries work once this phone is in a household: set up family sharing in Settings.';
+    if (r.problem === 'off') return "AI summaries aren't set up yet.";
+    return "Couldn't get a summary just now. Try again later.";
+  };
   const onPick = (code: string) => {
     if (!picking) return;
     if (picking.kind === 'country') {
@@ -307,7 +321,7 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
             ) : null}
             {t.kind === 'visa' && t.entry && t.status !== 'notNeeded' && (!compact || !done) ? (
               <View style={styles.docs}>
-                <EntryInfo entry={t.entry} compact={compact} />
+                <EntryInfo entry={t.entry} compact={compact} onAskAI={sb ? askAI : undefined} />
               </View>
             ) : null}
             {v.docs && !compact ? (
