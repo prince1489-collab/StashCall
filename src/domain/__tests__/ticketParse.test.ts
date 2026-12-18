@@ -55,6 +55,34 @@ describe('parseTicketText', () => {
     }
   });
 
+  it('reads the BA138 email as the phone really read it (dark mode, columns mixed up)', () => {
+    // Text from "Show what StashCall read" on Mahiman's phone, 18 Dec 2026.
+    const blocks = [
+      '2:53 \\ &D', 'to London', 'Departs:', 'BA138 Mumbai', 'Chhatrapati 02:15', 'Shivaji\nMaharaj Intl', 'BOM - Terminal 2',
+      'Arrives:', 'Friday, 19 February', 'Cabin:', 'Heathrow', 'World', 'LHR - Terminal 5', '6 Reply', 'Friday, 19 February',
+      '2027', 'Duration:', '10 hours 20', '2027', '07:05', 'Far', 'Eco', 'Forward', 'l 66',
+    ];
+    const d = parseTicketText(blocks, today);
+    expect([d.flightNumber, d.from?.code, d.to?.code, d.departure, d.arrival]).toEqual(['BA138', 'BOM', 'LHR', '2027-02-19T02:15', '2027-02-19T07:05']);
+  });
+
+  it('works out take-off from the landing time and the stated duration when only the landing time was read', () => {
+    const blocks = ['BA138 Mumbai\nto London', 'Friday, 19 February\n2027', 'Heathrow', '07:05', 'LHR - Terminal 5', 'Chhatrapati\nShivaji\nMaharaj Intl', 'BOM - Terminal 2', 'Duration:', '10 hours 20'];
+    const d = parseTicketText(blocks, today);
+    expect([d.from?.code, d.to?.code, d.departure, d.arrival]).toEqual(['BOM', 'LHR', '2027-02-19T02:15', '2027-02-19T07:05']);
+  });
+
+  it('keeps a labelled departure time when it is the only time', () => {
+    const d = parseTicketText(['Flight BA117 LHR JFK', '19 February 2027', 'Departure Time: 11:00', 'Duration: 8 hours'], today);
+    expect(d.departure).toBe('2027-02-19T11:00');
+  });
+
+  it("doesn't read a duration written as hours:minutes as a landing time", () => {
+    const d = parseTicketText(['Flight BA138', '19 February 2027', 'BOM 02:15', 'LHR', 'Duration: 10:20'], today);
+    expect(d.departure).toBe('2027-02-19T02:15');
+    expect(d.arrival).not.toBe('2027-02-19T10:20');
+  });
+
   it("doesn't take a check-in instruction for the flight's duration", () => {
     const d = parseTicketText(['Flight BA117 LHR JFK', '19 February 2027', 'Departure 11:00', 'Arrival 14:00', 'Please check in 2 hours before departure'], today);
     expect([d.departure, d.arrival]).toEqual(['2027-02-19T11:00', '2027-02-19T14:00']);
