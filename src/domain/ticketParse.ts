@@ -430,7 +430,7 @@ export function fixDirection(d: TicketDetails, text: string): TicketDetails {
 function flightTimes(text: string, from: Airport, to: Airport) {
   const dates = findDates(text);
   const times = findTimes(text).filter(
-    (t) => !dates.some((f) => t.index < f.end && t.end > f.index) && !/board|gate|check[\s-]?in|clos/i.test(lineAt(text, t.index)),
+    (t) => !dates.some((f) => t.index < f.end && t.end > f.index) && !/board|gate|check[\s-]?in|clos|duration|flight\s*time|journey|travel\s*time/i.test(lineAt(text, t.index)),
   );
   const hits = airportHits(text).filter((h) => h.airport.city === from.city || h.airport.city === to.city);
   const nearest = (t: Found<string>) => {
@@ -448,6 +448,8 @@ function flightTimes(text: string, from: Airport, to: Airport) {
 function loneTime(text: string, from: Airport, to: Airport): { value: string; city: string } | undefined {
   const { times, values, nearest } = flightTimes(text, from, to);
   if (values.length !== 1) return undefined;
+  // A time labelled as the departure stays the departure.
+  if (times.some((t) => /depart|take[\s-]?off|\bstd\b|\betd\b/i.test(lineAt(text, t.index)))) return undefined;
   const cities = new Set(times.map(nearest));
   const city = [...cities][0];
   return cities.size === 1 && city ? { value: values[0], city } : undefined;

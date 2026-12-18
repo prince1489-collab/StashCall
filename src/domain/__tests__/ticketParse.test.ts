@@ -72,6 +72,17 @@ describe('parseTicketText', () => {
     expect([d.from?.code, d.to?.code, d.departure, d.arrival]).toEqual(['BOM', 'LHR', '2027-02-19T02:15', '2027-02-19T07:05']);
   });
 
+  it('keeps a labelled departure time when it is the only time', () => {
+    const d = parseTicketText(['Flight BA117 LHR JFK', '19 February 2027', 'Departure Time: 11:00', 'Duration: 8 hours'], today);
+    expect(d.departure).toBe('2027-02-19T11:00');
+  });
+
+  it("doesn't read a duration written as hours:minutes as a landing time", () => {
+    const d = parseTicketText(['Flight BA138', '19 February 2027', 'BOM 02:15', 'LHR', 'Duration: 10:20'], today);
+    expect(d.departure).toBe('2027-02-19T02:15');
+    expect(d.arrival).not.toBe('2027-02-19T10:20');
+  });
+
   it("doesn't take a check-in instruction for the flight's duration", () => {
     const d = parseTicketText(['Flight BA117 LHR JFK', '19 February 2027', 'Departure 11:00', 'Arrival 14:00', 'Please check in 2 hours before departure'], today);
     expect([d.departure, d.arrival]).toEqual(['2027-02-19T11:00', '2027-02-19T14:00']);
