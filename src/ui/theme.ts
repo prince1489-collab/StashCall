@@ -7,7 +7,7 @@ export const colors = {
   bg: '#F7F3EC',
   card: '#FFFFFF',
   text: '#141B26',
-  muted: '#5A5F6B',
+  muted: '#4F5562',
   border: '#E8E1D4',
   /** Pocket navy: brand, buttons, links, headers. */
   accent: '#1B2A41',

@@ -25,6 +25,7 @@ import { JourneyRides, stepAction } from '../../ui/RideLinks';
 import { FamilyStatus } from '../../ui/FamilyStatus';
 import { Tickets } from '../../ui/Tickets';
 import { Timeline } from '../../ui/Timeline';
+import { Logo } from '../../ui/Icons';
 import { colors, fonts, space } from '../../ui/theme';
 
 export default function TripScreen() {
@@ -36,11 +37,10 @@ export default function TripScreen() {
   if (!currentTrip) {
     return (
       <View style={styles.empty}>
-        <Text style={styles.emptyTitle}>No trip yet</Text>
-        <Text style={styles.emptyText}>
-          Add your flight time or hotel checkout. StashCall works out the rest.
-        </Text>
-        <PrimaryButton label="Add a trip" onPress={() => router.push({ pathname: '/trip/edit', params: { new: '1' } })} />
+        <Logo size={56} />
+        <Text style={styles.emptyTitle}>No trips yet</Text>
+        <Text style={styles.emptyText}>Add a booking screenshot or your flight number. StashCall plans the day backwards from take-off.</Text>
+        <PrimaryButton label="Add your first trip" onPress={() => router.push({ pathname: '/trip/edit', params: { new: '1' } })} />
       </View>
     );
   }
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
   edit: { fontSize: 16, color: colors.accent, fontWeight: '600', padding: space.s },
   share: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.m },
   note: { fontSize: 14, color: colors.muted, marginTop: space.xs },
-  empty: { flex: 1, justifyContent: 'center', padding: space.xl, gap: space.l },
+  empty: { flex: 1, padding: space.xl, paddingTop: 72, gap: space.l },
   emptyTitle: { fontSize: 24, fontFamily: fonts.display, color: colors.text },
   emptyText: { fontSize: 16, color: colors.muted },
 });

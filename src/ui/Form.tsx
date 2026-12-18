@@ -27,13 +27,24 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
   );
 }
 
+/** Navy track with an amber knob when on, so switches match the brand, not the phone's green. */
+export function switchColors(on: boolean) {
+  return {
+    trackColor: { true: colors.accent, false: colors.border },
+    thumbColor: on ? colors.amber : '#FFFFFF',
+    ios_backgroundColor: colors.border,
+    // The web build's own name for the knob colour when on.
+    ...({ activeThumbColor: colors.amber } as object),
+  };
+}
+
 export function SwitchRow(props: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <Row label={props.label} hint={props.hint}>
       <Switch
         value={props.value}
         onValueChange={props.onChange}
-        trackColor={{ true: colors.accent }}
+        {...switchColors(props.value)}
         accessibilityLabel={props.label}
       />
     </Row>
@@ -265,7 +276,7 @@ export function PrimaryButton({ label, onPress, disabled }: { label: string; onP
 export const styles = StyleSheet.create({
   section: { marginBottom: space.xl },
   sectionTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
     color: colors.muted,
     textTransform: 'uppercase',
@@ -286,7 +297,7 @@ export const styles = StyleSheet.create({
   },
   rowText: { flex: 1 },
   label: { fontSize: 16, color: colors.text },
-  hint: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  hint: { fontSize: 14, color: colors.muted, marginTop: 2, lineHeight: 19 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space.s },
   stepButton: {
     width: 36,
