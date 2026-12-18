@@ -13,6 +13,8 @@ import { buildTimeline, defaultFlight } from '../../domain/timeline';
 import { autoTripName, isAutoName } from '../../domain/trips';
 import { journeyFlights, namedOn, sortJourneys } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
+import { countryName } from '../../domain/countries';
+import { CountryPicker } from '../../ui/CountryPicker';
 import type { FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
 import { blankStop, checkoutStop, stopName, withReadStops } from '../../domain/stops';
 import { deletePhoto, pickTickets } from '../../storage/photos';
@@ -29,6 +31,7 @@ import {
   DateTimeRow,
   MinutesStepper,
   Row,
+  PillButton,
   PrimaryButton,
   Section,
   SwitchRow,
@@ -119,6 +122,9 @@ export default function EditTrip() {
   const [checkout, setCheckout] = useState<HotelCheckout>(existing?.checkout ?? newCheckout());
   // Further stops on a multi-stop trip: the same for everyone going.
   const [stops, setStops] = useState<Stop[]>(existing?.stops ?? []);
+  // Countries picked by hand, for visa and entry rules when no flight says where it lands.
+  const [entryCountries, setEntryCountries] = useState<string[]>(existing?.entryCountries ?? []);
+  const [pickingCountry, setPickingCountry] = useState(false);
   const setStop = (id: string, patch: Partial<Stop>) => setStops((all) => all.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   const addStop = () =>
     setStops((all) => {
@@ -518,6 +524,7 @@ export default function EditTrip() {
         name: name.trim() || t.name,
         checkout: hasCheckout ? checkout : undefined,
         stops: stops.length > 0 ? stops : undefined,
+        entryCountries: entryCountries.length > 0 ? entryCountries : undefined,
         travellerIds: data.owners.length > 0 && data.owners.some((p) => !going.includes(p.id)) ? going : undefined,
       });
       let next = { ...d, trips: d.trips.map((t) => (t.id === tripId ? shared(t) : t)) };
@@ -569,6 +576,7 @@ export default function EditTrip() {
       checkout: draft.checkout,
       stops: draft.stops,
       returnFlight: draft.returnFlight,
+      entryCountries: entryCountries.length > 0 ? entryCountries : undefined,
       // A new trip starts with every saved item; the Items tab can take some off.
       itemIds: existing?.itemIds ?? savedItems(data.items).map((i) => i.id),
       // Everyone going is stored as unset, so people added later join by default.
@@ -627,6 +635,15 @@ export default function EditTrip() {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <CountryPicker
+        visible={pickingCountry}
+        title="Where to?"
+        onPick={(code) => {
+          setEntryCountries((cs) => (cs.includes(code) ? cs : [...cs, code]));
+          setPickingCountry(false);
+        }}
+        onClose={() => setPickingCountry(false)}
+      />
       <View style={styles.fillBox}>
         {reading ? (
           <View style={styles.readingRow}>
@@ -756,6 +773,14 @@ export default function EditTrip() {
             <FlightNumberRow key={`out-${personId}`} leg={flight} onChange={setF} onFound={(d) => { flightTouched.current = true; setFlight((f) => withLookup(f, d)); }} />
             <Connections leg={flight} onChange={(connections) => setF({ connections })} />
             <SwitchRow label="International" value={flight.international} onChange={setInternational} />
+            {flight.international ? (
+              <WhereTo
+                landing={flight.destination ? AIRPORTS[flight.destination]?.country : undefined}
+                picked={entryCountries}
+                onAdd={() => setPickingCountry(true)}
+                onRemove={(code) => setEntryCountries((cs) => cs.filter((c) => c !== code))}
+              />
+            ) : null}
             <MinutesStepper
               label="Home to airport"
               value={flight.travelMinutes}
@@ -1017,6 +1042,33 @@ function StopSection({
  * Shown under the first flight; each can be taken off.
  */
 /**
+ * Where an international trip goes, for visa and entry rules. A flight with
+ * a known airport says it already; any other country can be picked by hand.
+ */
+function WhereTo(props: { landing?: string; picked: string[]; onAdd: () => void; onRemove: (code: string) => void }) {
+  const extra = props.picked.filter((c) => c !== props.landing);
+  const none = !props.landing && extra.length === 0;
+  return (
+    <>
+      <Row
+        label="Where to?"
+        hint={props.landing ? `Landing in ${countryName(props.landing)}. Add any other country you'll visit.` : 'For the visa and entry rules'}
+      >
+        <PillButton label={none ? 'Choose' : 'Add'} onPress={props.onAdd} />
+      </Row>
+      {extra.map((code) => (
+        <View key={code} style={styles.countryRow}>
+          <Text style={formStyles.label}>{countryName(code)}</Text>
+          <Text style={formStyles.link} onPress={() => props.onRemove(code)} accessibilityRole="button" accessibilityLabel={`Remove ${countryName(code)}`}>
+            Remove
+          </Text>
+        </View>
+      ))}
+    </>
+  );
+}
+
+/**
  * The flight number, and a button that fills in the rest (airports, times,
  * terminal) for the day set above, so a trip works without a ticket.
  */
@@ -1110,6 +1162,15 @@ function Connections({ leg, onChange }: { leg: FlightLeg; onChange: (c: FlightLe
 }
 
 const styles = StyleSheet.create({
+  countryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: space.l,
+    paddingVertical: space.m,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
   addStop: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.s, marginTop: space.s },
   addStopHint: { fontSize: 13, color: colors.muted, marginBottom: space.l },
   removeStop: { fontSize: 15, color: colors.danger, fontWeight: '600', paddingHorizontal: space.l, paddingVertical: space.m },
