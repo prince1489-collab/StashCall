@@ -136,9 +136,16 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs, now = new Date()): Trip
     for (const g of groups.values()) {
       if (g.passport === country) continue; // Going home needs nothing.
       const found = entryRule(g.passport, country, { oci: g.oci });
-      const lapsed = !!found?.until && !!start && start > found.until;
+      const ended = (r?: EntryRule) => !!r?.until && !!start && start > r.until;
+      let lapsed = ended(found);
       // Nothing checked (or no longer): an AI summary, if one was asked for.
-      const rule = found && !lapsed ? found : freshAI(prefs, aiKey(g.passport, country, g.oci), now.toISOString().slice(0, 10));
+      // After a checked rule ends, only a summary from after that day counts
+      // (an earlier one describes the same temporary rule), and a summary's
+      // own temporary rule must still apply on arrival.
+      const ai = found && !lapsed ? undefined : freshAI(prefs, aiKey(g.passport, country, g.oci), now.toISOString().slice(0, 10));
+      const aiOk = !!ai && !(lapsed && found?.until && ai.checked <= found.until) && !ended(ai);
+      if (ai && !aiOk) lapsed = true;
+      const rule = found && !lapsed ? found : aiOk ? ai : undefined;
       const days = rule?.maxDays ? stayDays(trip, country) : undefined;
       const overstay = days !== undefined && days > rule!.maxDays! ? days : undefined;
       checks.push({

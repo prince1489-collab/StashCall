@@ -43,6 +43,8 @@ Answer for that passport going to that country:
   true when that window counts from the flight's departure instead of landing.
 - passport: the passport validity rule in one sentence; passportMonths: months it must have left on arrival (0 if just the stay).
 - notes: up to 3 short facts a traveller would otherwise miss, or an empty list.
+- until: when the answer rests on a temporary rule (a visa-free trial, a scheme with an end date), its last day
+  as YYYY-MM-DD, else null.
 - source: the official page the answer mainly rests on.
 Only give URLs you found. Write in plain British English. If the passport holder is marked as holding an OCI card
 and the destination is India, answer for an OCI card holder.`;
@@ -76,9 +78,10 @@ export const SCHEMA = {
     passport: str,
     passportMonths: { type: 'integer' },
     notes: { type: 'array', items: str },
+    until: nullable(str),
     source: str,
   },
-  required: ['need', 'maxDays', 'headline', 'detail', 'apply', 'forms', 'passport', 'passportMonths', 'notes', 'source'],
+  required: ['until', 'need', 'maxDays', 'headline', 'detail', 'apply', 'forms', 'passport', 'passportMonths', 'notes', 'source'],
   additionalProperties: false,
 };
 
@@ -95,6 +98,7 @@ export interface AiRule {
   passport: string;
   passportMonths: number;
   notes?: string[];
+  until?: string;
   source: string;
 }
 
@@ -147,6 +151,7 @@ export function toRule(answer: unknown): AiRule | undefined {
     passport,
     passportMonths: whole(a.passportMonths, 0, 12) ?? 6,
     ...(notes.length > 0 && { notes }),
+    ...(typeof a.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.until) && { until: a.until }),
     source,
   };
 }
@@ -168,17 +173,8 @@ const askClaude: Ask = async (question, apiKey) => {
   };
   // Web searches can pause a long turn: send it back unchanged to carry on.
   for (let i = 0; i < 4; i++) {
-    let response: any;
-    try {
-      response = await client.beta.messages.create(params);
-    } catch (e) {
-      // If the API won't take web search with a JSON answer, ask without it.
-      if ((e as { status?: number }).status === 400 && params.tools && i === 0) {
-        console.error('entry-rules: retrying without web search', e instanceof Error ? e.message : e);
-        delete params.tools;
-        response = await client.beta.messages.create(params);
-      } else throw e;
-    }
+    // No retry without web search: an answer from memory alone could be out of date.
+    const response: any = await client.beta.messages.create(params);
     if (response.stop_reason === 'pause_turn') {
       params.messages = [...params.messages, { role: 'assistant', content: response.content }];
       if (response.container?.id) params.container = response.container.id;

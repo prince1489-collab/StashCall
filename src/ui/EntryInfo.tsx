@@ -3,6 +3,7 @@ import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native
 
 import { countryName, passportName } from '../domain/countries';
 import type { EntryCheck, TripEntry } from '../domain/entry';
+import { entryRule } from '../domain/entryRules';
 import { shortDate } from '../domain/prep';
 import { colors, space } from './theme';
 
@@ -64,7 +65,7 @@ export function EntryInfo({ entry, compact, onAskAI }: {
                       GOV.UK travel advice
                     </Text>
                   ) : null}
-                  {onAskAI ? (
+                  {onAskAI && !tooEarly(c) ? (
                     asking === key ? (
                       <View style={styles.asking}>
                         <ActivityIndicator size="small" color={colors.accent} />
@@ -143,6 +144,15 @@ export function EntryInfo({ entry, compact, onAskAI }: {
       })}
     </View>
   );
+}
+
+/**
+ * A temporary rule StashCall checked ends before the trip but still applies
+ * today: an AI summary now would only describe it again, so don't offer one.
+ */
+function tooEarly(c: EntryCheck): boolean {
+  const until = c.lapsed ? entryRule(c.passport, c.country, { oci: c.oci })?.until : undefined;
+  return !!until && new Date().toISOString().slice(0, 10) <= until;
 }
 
 const styles = StyleSheet.create({

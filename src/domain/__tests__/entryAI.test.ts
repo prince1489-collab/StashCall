@@ -21,6 +21,7 @@ const answer = {
   passport: 'At least 6 months left when you arrive.',
   passportMonths: 6,
   notes: ['Bring a return ticket.'],
+  until: null,
   source: 'https://immigration.example.gov',
 };
 
@@ -91,6 +92,23 @@ describe('AI summaries in the app', () => {
   it('asks again after 60 days', () => {
     const e = tripEntry(trip, { passportCountry: 'US', entryAI: { [aiKey('US', 'VN')]: ai } }, new Date('2027-03-01T00:00:00Z'));
     expect(e.checks[0].rule).toBeUndefined();
+  });
+
+  it("doesn't let a summary bring back a temporary rule that has ended", () => {
+    // Malaysia's visa-free trial for Indians ends 31 December 2026.
+    const my: Trip = { ...trip, flight: { ...trip.flight!, timeZone: 'Asia/Kolkata', airport: 'BOM', destination: 'KUL', departure: '2027-01-20T09:40' } };
+    const free = { ...ai, need: 'visaFree' as const, headline: 'No visa for up to 30 days' };
+    const asked = (r: EntryRule, now: string) => tripEntry(my, { passportCountry: 'IN', entryAI: { [aiKey('IN', 'MY')]: r } }, new Date(now)).checks[0];
+    // Asked in December, the answer still describes the trial.
+    const early = asked(free, '2026-12-20T00:00:00Z');
+    expect(early.rule).toBeUndefined();
+    expect(early.lapsed).toBe(true);
+    // Asked after it ended, it counts.
+    expect(asked({ ...ai, checked: '2027-01-02' }, '2027-01-03T00:00:00Z').rule?.ai).toBe(true);
+    // A summary's own temporary rule must still apply on arrival.
+    const own = asked({ ...free, checked: '2027-01-02', until: '2027-01-10' }, '2027-01-03T00:00:00Z');
+    expect(own.rule).toBeUndefined();
+    expect(own.lapsed).toBe(true);
   });
 
   it('keeps OCI summaries apart', () => {
