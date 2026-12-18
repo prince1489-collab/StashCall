@@ -1,4 +1,4 @@
-import { zonedToInstant } from './time';
+import { instantToZoned, zonedToInstant } from './time';
 import { AIRPORTS, type Airport } from './airports';
 import type { LocalDateTime } from './types';
 
@@ -368,10 +368,6 @@ export function fixDirection(d: TicketDetails, text: string): TicketDetails {
     // by its code (LGW, not London's first airport).
     const known = (a: Airport) => [d.from, d.to].find((x) => x?.city === a.city) ?? a;
     if (dep.airport && arr.airport && dep.airport.city !== arr.airport.city) [out.from, out.to] = [known(dep.airport), known(arr.airport)];
-    if (out.departure && out.arrival && dep.time && arr.time && dep.time !== arr.time) {
-      out.departure = out.departure.slice(0, 11) + dep.time;
-      out.arrival = out.arrival.slice(0, 11) + arr.time;
-    }
   }
   // Direction: "<city> to <city>" within a line or two of the flight number.
   const fn = out.flightNumber ? /^([A-Z0-9]{2})(\d+)$/.exec(out.flightNumber) : null;
@@ -386,21 +382,86 @@ export function fixDirection(d: TicketDetails, text: string): TicketDetails {
       break;
     }
   }
-  // Times: compare take-off to landing, each in its airport's own time.
-  if (out.departure && out.arrival && out.from && out.to) {
-    const minutes = (dep: LocalDateTime, arr: LocalDateTime) =>
-      (zonedToInstant(arr, out.to!.timeZone).getTime() - zonedToInstant(dep, out.from!.timeZone).getTime()) / 60000;
-    const swapped = { departure: out.departure.slice(0, 11) + out.arrival.slice(11), arrival: out.arrival.slice(0, 11) + out.departure.slice(11) };
-    const now = minutes(out.departure, out.arrival);
+  if (!out.departure) return out;
+  const zones = { from: out.from?.timeZone, to: out.to?.timeZone };
+  const setTimes = (depart: string, land?: string) => {
+    out.departure = out.departure!.slice(0, 11) + depart;
+    if (land) out.arrival = out.arrival ? out.arrival.slice(0, 11) + land : arrivalAfter(out.departure, land, undefined, undefined, zones);
+  };
+  // Times: the one under "Departs:" and the one under "Arrives:".
+  const dep = sections?.dep.time;
+  const arr = sections?.arr.time;
+  if (dep && dep !== arr) setTimes(dep, arr);
+  else if (out.from && out.to) {
+    // No labels: each time belongs to the airport printed nearest to it.
+    const pair = timesByAirport(text, out.from, out.to);
+    if (pair) setTimes(pair.depart, pair.land);
+    else {
+      // Only one time could be read, printed by the destination: it's the
+      // landing. With the flight's stated length, take-off is that much before.
+      const only = loneTime(text, out.from, out.to);
+      const stated = statedDuration(text);
+      if (only && only.city === out.to.city && stated) {
+        const lands = zonedToInstant(out.departure.slice(0, 11) + only.value, out.to.timeZone);
+        out.departure = instantToZoned(new Date(lands.getTime() - stated * 60000), out.from.timeZone);
+        out.arrival = instantToZoned(lands, out.to.timeZone);
+      }
+    }
+  }
+  // Then check take-off against landing, each in its airport's own time.
+  if (out.arrival && out.from && out.to) {
+    const minutes = (a: LocalDateTime, b: LocalDateTime) =>
+      (zonedToInstant(b, out.to!.timeZone).getTime() - zonedToInstant(a, out.from!.timeZone).getTime()) / 60000;
+    const swapped = { departure: out.departure!.slice(0, 11) + out.arrival.slice(11), arrival: out.arrival.slice(0, 11) + out.departure!.slice(11) };
+    const now = minutes(out.departure!, out.arrival);
     const then = minutes(swapped.departure, swapped.arrival);
     const stated = statedDuration(text);
     const fits = (m: number) => m > 0 && m < 20 * 60;
-    const better = stated
-      ? Math.abs(then - stated) <= 30 && Math.abs(now - stated) > 60
-      : !fits(now) && fits(then);
+    const better = stated ? Math.abs(then - stated) <= 30 && Math.abs(now - stated) > 60 : !fits(now) && fits(then);
     if (better) Object.assign(out, swapped);
   }
   return out;
+}
+
+/**
+ * With exactly two times on the ticket, the one printed nearest the
+ * departure airport is take-off and the other is landing.
+ */
+function flightTimes(text: string, from: Airport, to: Airport) {
+  const dates = findDates(text);
+  const times = findTimes(text).filter(
+    (t) => !dates.some((f) => t.index < f.end && t.end > f.index) && !/board|gate|check[\s-]?in|clos/i.test(lineAt(text, t.index)),
+  );
+  const hits = airportHits(text).filter((h) => h.airport.city === from.city || h.airport.city === to.city);
+  const nearest = (t: Found<string>) => {
+    let best: { city: string; gap: number } | undefined;
+    for (const h of hits) {
+      const gap = t.index >= h.end ? t.index - h.end : h.index - t.end;
+      if (!best || gap < best.gap) best = { city: h.airport.city, gap };
+    }
+    return best?.city;
+  };
+  return { times, values: [...new Set(times.map((t) => t.value))], nearest };
+}
+
+/** The only time on the ticket, and the city it's printed nearest to. */
+function loneTime(text: string, from: Airport, to: Airport): { value: string; city: string } | undefined {
+  const { times, values, nearest } = flightTimes(text, from, to);
+  if (values.length !== 1) return undefined;
+  const cities = new Set(times.map(nearest));
+  const city = [...cities][0];
+  return cities.size === 1 && city ? { value: values[0], city } : undefined;
+}
+
+function timesByAirport(text: string, from: Airport, to: Airport): { depart: string; land: string } | undefined {
+  const { times, values, nearest } = flightTimes(text, from, to);
+  if (values.length !== 2) return undefined;
+  const owner = new Map(values.map((v) => [v, new Set(times.filter((t) => t.value === v).map(nearest))]));
+  const [a, b] = values;
+  const only = (v: string, city: string) => owner.get(v)!.size === 1 && owner.get(v)!.has(city);
+  if (only(a, from.city) && only(b, to.city)) return { depart: a, land: b };
+  if (only(b, from.city) && only(a, to.city)) return { depart: b, land: a };
+  return undefined;
 }
 
 /** The first airport and time after "Departs" and after "Arrives", each up to the other label. */
