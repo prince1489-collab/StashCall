@@ -39,6 +39,8 @@ export interface AppData {
   checkIn?: CheckInDetails;
   /** Pin prompts waved away with "Not now": "home", "stay:<trip id>". On this phone only. */
   pinPromptsDismissed?: string[];
+  /** The "Finish setting up" card on Today was hidden. On this phone only. */
+  setupHidden?: boolean;
   /** Live drive times to the airport, by "tripId:out" or "tripId:home". On this phone only. */
   traffic?: Record<string, TrafficCheck>;
 }

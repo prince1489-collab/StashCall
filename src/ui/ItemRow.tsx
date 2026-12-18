@@ -10,13 +10,40 @@ export const MOMENT_LABEL: Record<Item['moment'], string> = {
   both: 'Home and checkout',
 };
 
+/** A picture for an item with no photo, from words in its name. */
+const ICONS: [RegExp, string][] = [
+  [/passport/i, '🛂'],
+  [/glasses|specs|sunglass/i, '👓'],
+  [/lens/i, '👁️'],
+  [/medic|pill|tablet|inhaler/i, '💊'],
+  [/laptop/i, '💻'],
+  [/charger|cable|adaptor|adapter|plug/i, '🔌'],
+  [/headphone|earphone|airpod|earbud/i, '🎧'],
+  [/wallet|card|purse|cash|money/i, '👛'],
+  [/key/i, '🔑'],
+  [/toy|teddy|blank/i, '🧸'],
+  [/phone/i, '📱'],
+  [/ticket|boarding/i, '🎫'],
+  [/watch/i, '⌚'],
+  [/book|kindle/i, '📖'],
+  [/camera/i, '📷'],
+  [/jewel|ring|necklace/i, '💍'],
+  [/tooth|wash|toiletr/i, '🪥'],
+  [/gift|present/i, '🎁'],
+];
+
+export function itemIcon(name: string): string | undefined {
+  return ICONS.find(([re]) => re.test(name))?.[1];
+}
+
 export function ItemThumb({ item, size = 40 }: { item: Item; size?: number }) {
   if (item.photoUri) {
-    return <Image source={{ uri: item.photoUri }} style={{ width: size, height: size, borderRadius: 8 }} />;
+    return <Image source={{ uri: item.photoUri }} style={{ width: size, height: size, borderRadius: 10 }} />;
   }
+  const icon = itemIcon(item.name);
   return (
     <View style={[styles.initial, { width: size, height: size }]}>
-      <Text style={styles.initialText}>{item.name.charAt(0).toUpperCase()}</Text>
+      <Text style={icon ? { fontSize: size * 0.5 } : styles.initialText}>{icon ?? item.name.charAt(0).toUpperCase()}</Text>
     </View>
   );
 }
@@ -28,10 +55,10 @@ export function ItemRow(props: { item: Item; owner?: Owner; onPress: () => void;
       <ItemThumb item={item} />
       <View style={styles.text}>
         <Text style={styles.name}>{item.name}</Text>
-        <Text style={styles.meta}>
-          {MOMENT_LABEL[item.moment]}
-          {owner ? ` · ${owner.name}` : ''}
-        </Text>
+        {/* Most items go at both moments: say so only when it's one of them. */}
+        {item.moment !== 'both' || owner ? (
+          <Text style={styles.meta}>{[item.moment !== 'both' && MOMENT_LABEL[item.moment], owner?.name].filter(Boolean).join(' · ')}</Text>
+        ) : null}
       </View>
       {props.right}
     </Pressable>
@@ -50,7 +77,7 @@ const styles = StyleSheet.create({
   },
   text: { flex: 1 },
   name: { fontSize: 16, color: colors.text },
-  meta: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  initial: { borderRadius: 8, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
-  initialText: { color: colors.accent, fontWeight: '700', fontSize: 16 },
+  meta: { fontSize: 14, color: colors.muted, marginTop: 2 },
+  initial: { borderRadius: 10, backgroundColor: colors.amberSoft, alignItems: 'center', justifyContent: 'center' },
+  initialText: { color: colors.warn, fontWeight: '700', fontSize: 16 },
 });

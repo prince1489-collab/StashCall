@@ -28,7 +28,7 @@ export function ReportsPrompt() {
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.accentSoft, borderRadius: 12, padding: space.l, gap: space.xs, marginTop: space.l },
+  card: { backgroundColor: colors.accentSoft, borderRadius: 12, padding: space.l, gap: space.xs, marginTop: space.l, marginBottom: space.l },
   title: { fontSize: 16, fontWeight: '600', color: colors.text },
   text: { fontSize: 14, color: colors.muted, lineHeight: 20 },
   links: { flexDirection: 'row', gap: space.xl, marginTop: space.xs },

@@ -51,155 +51,116 @@ export default function Settings() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.heading}>Reminders</Text>
-      <ReminderStatus />
-      {NATIVE_ALARMS ? (
-        <Section title="Alarms">
+      <Section title="Set up">
+        {data.owners.length > 0 ? (
+          <Nav label="People and passports" value={data.owners.map((p) => p.name).join(', ')} onPress={() => router.push('/people')} />
+        ) : (
+          <>
+            <Nav label="Your passport" value={data.passportCountry ? undefined : 'Which country issued it'} onPress={() => setPickingPassport(true)}>
+              {data.passportCountry ? passportName(data.passportCountry) : undefined}
+            </Nav>
+            <Nav
+              label="Passport expires"
+              value={data.passportExpires ? undefined : 'For renewal warnings'}
+              onPress={() => pickDate(data.passportExpires, (date) => update((d) => ({ ...d, passportExpires: date })))}
+            >
+              {data.passportExpires ? shortDate(data.passportExpires) : undefined}
+            </Nav>
+            {data.passportCountry && data.passportCountry !== 'IN' ? (
+              <SwitchRow
+                label="Has an OCI card"
+                hint="No visa needed for India."
+                value={!!data.oci}
+                onChange={(v) => update((d) => ({ ...d, oci: v || undefined }))}
+              />
+            ) : null}
+            <Nav label="Travelling with others?" value="Add people, each with their own passport" onPress={() => router.push('/people')} />
+            <CountryPicker
+              visible={pickingPassport}
+              title="Your passport"
+              value={data.passportCountry}
+              passports
+              onPick={(code) => update((d) => ({ ...d, passportCountry: code }))}
+              onClose={() => setPickingPassport(false)}
+            />
+          </>
+        )}
+        <Nav
+          label="Home"
+          value={data.home ? undefined : 'Pin it for traffic and rides to the airport'}
+          onPress={() => router.push({ pathname: '/place', params: { kind: 'home' } })}
+        >
+          {data.home ? data.home.name || 'Pin added' : undefined}
+        </Nav>
+        {NATIVE_ALARMS ? (
           <SwitchRow
             label="Full-screen alarms"
-            hint="Wake-up and leave alarms fill the screen and keep ringing at alarm volume until you stop them, even when the phone is muted."
+            hint="Wake-up and leave alarms ring at alarm volume, even on a muted phone."
             value={fullScreen}
             onChange={async (v) => {
               await setFullScreenAlarms(v);
               reminders.refresh();
             }}
           />
-        </Section>
-      ) : null}
-
-      <Section title="Family sharing">
-        <Nav onPress={() => router.push('/household')}>
-          Share trips with the people you travel with
-        </Nav>
-      </Section>
-
-      <Section title="Booking emails">
-        <Nav onPress={() => router.push('/inbox')}>
-          {inbox.emails.length > 0
-            ? `${inbox.emails.length} to check`
-            : 'Forward airline and hotel emails to add them to a trip'}
-        </Nav>
-      </Section>
-
-      <Section title="Home">
-        <Nav onPress={() => router.push({ pathname: '/place', params: { kind: 'home' } })}>
-          {data.home ? data.home.name || 'Home pin added' : 'Add your home’s pin, for Uber to and from the airport'}
-        </Nav>
-      </Section>
-
-      <Section title="Driver message">
-        <Nav onPress={() => router.push('/driver-message')}>
-          {data.driverTemplates?.toAirport || data.driverTemplates?.fromAirport ? 'Your own message' : 'Write your own, in any language'}
-        </Nav>
-      </Section>
-
-      <Section title="People">
-        <Nav onPress={() => router.push('/people')}>
-          {data.owners.length > 0 ? data.owners.map((p) => p.name).join(', ') : 'Add the people you travel with'}
-        </Nav>
+        ) : null}
       </Section>
 
       <Section title="Travel insurance">
         {(Object.keys(COVER_LABELS) as InsuranceCover[]).map((c) => (
-          <Text
+          <Pressable
             key={c}
-            style={[styles.option, data.insurance === c && styles.optionOn]}
+            style={styles.choice}
             onPress={() => update((d) => ({ ...d, insurance: c }))}
             accessibilityRole="radio"
             accessibilityState={{ checked: data.insurance === c }}
           >
-            {data.insurance === c ? '● ' : '○ '}
-            {COVER_LABELS[c]}
-          </Text>
+            <Text style={[styles.choiceText, data.insurance === c && styles.choiceOn]}>{COVER_LABELS[c]}</Text>
+            {data.insurance === c ? <Text style={styles.check}>✓</Text> : null}
+          </Pressable>
         ))}
         {data.insurance === 'annual' || data.insurance === 'card' ? (
-          <Text
-            style={styles.option}
-            onPress={() => pickDate(data.insuranceEnds, (date) => update((d) => ({ ...d, insuranceEnds: date })))}
-            accessibilityRole="button"
-          >
-            Policy ends: <Text style={styles.optionOn}>{data.insuranceEnds ? shortDate(data.insuranceEnds) : 'Add date'}</Text>
-          </Text>
-        ) : null}
-        <Text style={styles.note}>
-          With an annual or bank policy, insurance is ticked off on every trip that ends before the policy does.
-          Otherwise StashCall reminds you to buy it.
-        </Text>
-      </Section>
-
-      <Section title="Passport">
-        {data.owners.length > 0 ? (
-          <Nav onPress={() => router.push('/people')}>
-            Each person's passport date is on People
+          <Nav label="Policy ends" onPress={() => pickDate(data.insuranceEnds, (date) => update((d) => ({ ...d, insuranceEnds: date })))}>
+            {data.insuranceEnds ? shortDate(data.insuranceEnds) : 'Add date'}
           </Nav>
-        ) : (
-        <>
-        <Text
-          style={styles.option}
-          onPress={() => pickDate(data.passportExpires, (date) => update((d) => ({ ...d, passportExpires: date })))}
-          accessibilityRole="button"
-        >
-          Expires: <Text style={styles.optionOn}>{data.passportExpires ? shortDate(data.passportExpires) : 'Add date'}</Text>
-        </Text>
-        <Text style={styles.option} onPress={() => setPickingPassport(true)} accessibilityRole="button">
-          Country: <Text style={styles.optionOn}>{data.passportCountry ? passportName(data.passportCountry) : 'Add'}</Text>
-        </Text>
-        {data.passportCountry && data.passportCountry !== 'IN' ? (
-          <SwitchRow
-            label="Has an OCI card"
-            hint="Overseas Citizen of India: no visa needed for India."
-            value={!!data.oci}
-            onChange={(v) => update((d) => ({ ...d, oci: v || undefined }))}
-          />
         ) : null}
-        <CountryPicker
-          visible={pickingPassport}
-          title="Your passport"
-          value={data.passportCountry}
-          passports
-          onPick={(code) => update((d) => ({ ...d, passportCountry: code }))}
-          onClose={() => setPickingPassport(false)}
-        />
-        </>
-        )}
-        <Text style={styles.note}>
-          The passport in your household that runs out first, and which country issued it. StashCall warns you in time
-          to renew, and shows the visa and entry rules for each trip abroad.
-        </Text>
       </Section>
 
-      <Section title="Your data">
+      <Text style={styles.heading}>Reminders</Text>
+      <ReminderStatus />
+
+      <Section title="Sharing">
+        <Nav label="Family sharing" value="Share trips with the people you travel with" onPress={() => router.push('/household')} />
+        <Nav
+          label="Booking emails"
+          value={inbox.emails.length > 0 ? `${inbox.emails.length} to check` : 'Forward airline and hotel emails'}
+          onPress={() => router.push('/inbox')}
+        />
+        <Nav
+          label="Driver message"
+          value={data.driverTemplates?.toAirport || data.driverTemplates?.fromAirport ? 'Your own message' : 'For whoever collects you'}
+          onPress={() => router.push('/driver-message')}
+        />
+      </Section>
+
+      <Section title="Privacy and help">
         <Row
-          label="Stored on this phone"
-          hint={`${data.trips.length} trip${data.trips.length === 1 ? '' : 's'}, ${data.items.length} item${
-            data.items.length === 1 ? '' : 's'
-          }. Nothing is sent to a server unless you turn on family sharing, which shares ticket screenshots but no other photos, or problem reports, which hold none of your data.`}
+          label="Your data stays on this phone"
+          hint={`${data.trips.length} trip${data.trips.length === 1 ? '' : 's'}, ${data.items.length} item${data.items.length === 1 ? '' : 's'}. Only shared trips and problem reports leave it.`}
         />
-        <Text style={[styles.action, { color: colors.danger }]} onPress={deleteAll} accessibilityRole="button">
-          Delete all my data
-        </Text>
-      </Section>
-
-      {SHARING_SET_UP ? (
-        <Section title="Problem reports">
+        {SHARING_SET_UP ? (
           <SwitchRow
             label="Send problem reports"
-            hint="A short report when something goes wrong or a ticket can't be read: what failed, the app version and phone model. Never your trips, names, tickets or photos."
+            hint="What failed, app version and phone model. Never your trips or photos."
             value={!!reports.consent}
             onChange={(v) => void setReportsConsent(v)}
           />
-        </Section>
-      ) : null}
-
-      <Section title="Tester feedback">
-        <Nav onPress={sendFeedback}>
-          Send feedback
-        </Nav>
-      </Section>
-
-      <Section title="Help and privacy">
-        <Nav onPress={() => void Linking.openURL(SUPPORT_URL)}>Help and support</Nav>
-        <Nav onPress={() => void Linking.openURL(PRIVACY_URL)}>Privacy policy</Nav>
+        ) : null}
+        <Nav label="Send feedback" onPress={sendFeedback} />
+        <Nav label="Help and support" onPress={() => void Linking.openURL(SUPPORT_URL)} />
+        <Nav label="Privacy policy" onPress={() => void Linking.openURL(PRIVACY_URL)} />
+        <Text style={[styles.action, { color: colors.danger }]} onPress={deleteAll} accessibilityRole="button">
+          Delete all my data
+        </Text>
       </Section>
 
       <Text style={styles.version}>StashCall {Constants.expoConfig?.version ?? ''} · tester build</Text>
@@ -207,25 +168,49 @@ export default function Settings() {
   );
 }
 
-/** A row that opens another screen: label, then a chevron. */
-function Nav({ onPress, children }: { onPress: () => void; children: ReactNode }) {
+/** A row that opens another screen: label, an optional line under it, the current value, then a chevron. */
+function Nav({ label, value, onPress, children }: { label: string; value?: string; onPress: () => void; children?: ReactNode }) {
   return (
     <Pressable style={styles.nav} onPress={onPress} accessibilityRole="button">
-      <Text style={styles.navText}>{children}</Text>
+      <Text style={{ flex: 1 }}>
+        <Text style={styles.navText}>{label}</Text>
+        {value ? <Text style={styles.navValue}>{`\n${value}`}</Text> : null}
+      </Text>
+      {children ? <Text style={styles.navCurrent}>{children}</Text> : null}
       <Text style={styles.chevron}>›</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  nav: { flexDirection: 'row', alignItems: 'center', padding: space.l, gap: space.s },
-  navText: { flex: 1, fontSize: 16, color: colors.accent, fontWeight: '600' },
+  nav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: space.l,
+    paddingVertical: space.m,
+    minHeight: 52,
+    gap: space.s,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  navText: { fontSize: 16, color: colors.text },
+  navValue: { fontSize: 14, color: colors.muted, lineHeight: 20 },
+  navCurrent: { fontSize: 15, color: colors.accent, fontWeight: '600', maxWidth: '55%', textAlign: 'right' },
+  choice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: space.l,
+    paddingVertical: space.m,
+    minHeight: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  choiceText: { flex: 1, fontSize: 16, color: colors.text },
+  choiceOn: { fontWeight: '600' },
+  check: { fontSize: 18, color: colors.accent, fontWeight: '700' },
   chevron: { fontSize: 22, color: colors.muted, lineHeight: 22 },
   container: { padding: space.l, paddingBottom: 48 },
-  heading: { fontSize: 13, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', marginLeft: space.xs },
+  heading: { fontSize: 14, fontWeight: '600', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginLeft: space.xs },
   action: { fontSize: 16, color: colors.accent, fontWeight: '600', padding: space.l },
-  option: { fontSize: 16, color: colors.text, paddingHorizontal: space.l, paddingVertical: space.m },
-  optionOn: { color: colors.accent, fontWeight: '600' },
-  note: { fontSize: 13, color: colors.muted, paddingHorizontal: space.l, paddingBottom: space.m },
   version: { textAlign: 'center', color: colors.muted, fontSize: 13, marginTop: space.l },
 });

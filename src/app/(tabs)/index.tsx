@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { openChecklistStep, toggleTick } from '../../domain/checklist';
-import { savedItems } from '../../domain/household';
 import { instantToZoned } from '../../domain/time';
 import { stepDone } from '../../domain/stepsDone';
 import { tickKey } from '../../domain/stops';
@@ -20,6 +19,7 @@ import { PinPrompts } from '../../ui/PinPrompts';
 import { ReportsPrompt } from '../../ui/ReportsPrompt';
 import { PrimaryButton, formatLocalDate } from '../../ui/Form';
 import { ReminderStatus } from '../../ui/ReminderStatus';
+import { SetupCard } from '../../ui/SetupCard';
 import { BoardingPasses } from '../../ui/BoardingPasses';
 import { FamilyStatus } from '../../ui/FamilyStatus';
 import { Tickets } from '../../ui/Tickets';
@@ -31,9 +31,9 @@ import { colors, fonts, space } from '../../ui/theme';
 const SOON_MS = 24 * 60 * 60 * 1000;
 
 const HOW_IT_WORKS = [
-  { title: 'Add your trip', text: 'Type your flight time, or share a screenshot of your booking.' },
+  { title: 'Add your trip', text: 'A screenshot of your booking, or just the flight number.' },
   { title: 'Pick what you tend to forget', text: 'Passports, chargers, glasses, the kids\' toys.' },
-  { title: 'Get alarm-style reminders', text: 'Pack the night before, a last check before you leave, a room sweep before checkout.' },
+  { title: 'Get reminders that ring', text: 'Pack the night before, a last check as you leave.' },
 ];
 
 export default function Today() {
@@ -65,10 +65,7 @@ export default function Today() {
           ))}
         </View>
         <PrimaryButton label="Add your first trip" onPress={() => router.push({ pathname: '/trip/edit', params: { new: '1' } })} />
-        <Text style={styles.tip}>
-          Got a booking email or boarding pass? Share its PDF to StashCall from Gmail or WhatsApp, or share a screenshot
-          from your gallery. It fills in the trip for you.
-        </Text>
+        <Text style={styles.tip}>Or share a booking screenshot or PDF to StashCall from any app.</Text>
         <ReportsPrompt />
       </ScrollView>
     );
@@ -114,15 +111,6 @@ export default function Today() {
       <Text style={styles.tripName}>{currentTrip.name}</Text>
       <InboxBanner />
       <ReportsPrompt />
-      {savedItems(data.items).length === 0 ? (
-        <View style={styles.nudge}>
-          <Text style={styles.nudgeTitle}>What do you tend to forget?</Text>
-          <Text style={styles.stepText}>Pick a few items and StashCall names them in each reminder.</Text>
-          <Text style={styles.nudgeLink} onPress={() => router.navigate('/items')} accessibilityRole="button">
-            Pick items
-          </Text>
-        </View>
-      ) : null}
       {open && openItems.length > 0 ? (
         <Checklist
           title={open.title}
@@ -177,6 +165,7 @@ export default function Today() {
           />
         </View>
       )}
+      {next ? <SetupCard /> : null}
       {next ? <PinPrompts trip={currentTrip} now={now} /> : null}
       <FamilyStatus trip={currentTrip} now={now} />
       {next ? <BeforeYouGo trip={currentTrip} compact /> : null}
@@ -232,23 +221,16 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: colors.accentSoft,
-    color: colors.accent,
+    backgroundColor: colors.amber,
+    color: colors.text,
     fontWeight: '700',
     textAlign: 'center',
     lineHeight: 28,
+    overflow: 'hidden',
   },
-  stepTitle: { fontSize: 16, fontWeight: '600', color: colors.text },
-  stepText: { fontSize: 14, color: colors.muted, lineHeight: 20, marginTop: 2 },
-  tip: { fontSize: 14, color: colors.muted, lineHeight: 20, textAlign: 'center' },
-  nudge: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: 12,
-    padding: space.l,
-    marginBottom: space.l,
-    gap: space.xs,
-  },
-  nudgeTitle: { fontSize: 16, fontWeight: '600', color: colors.text },
+  stepTitle: { fontSize: 17, fontWeight: '600', color: colors.text },
+  stepText: { fontSize: 15, color: colors.muted, lineHeight: 21, marginTop: 2 },
+  tip: { fontSize: 15, color: colors.muted, lineHeight: 21, textAlign: 'center' },
   nudgeLink: { fontSize: 16, color: colors.accent, fontWeight: '600', marginTop: space.xs },
   emptyText: { fontSize: 16, color: colors.muted, lineHeight: 22 },
 });

@@ -6,8 +6,8 @@ import { addPresets, savedItems, setOnCurrentTrip } from '../../domain/household
 import { PRESET_ITEMS } from '../../domain/presets';
 import { newId } from '../../storage/store';
 import { useAppData } from '../../state/AppData';
-import { PrimaryButton, Section, styles as formStyles } from '../../ui/Form';
-import { ItemRow, MOMENT_LABEL } from '../../ui/ItemRow';
+import { PrimaryButton, Section, styles as formStyles, switchColors } from '../../ui/Form';
+import { ItemRow, MOMENT_LABEL, itemIcon } from '../../ui/ItemRow';
 import { colors, fonts, space } from '../../ui/theme';
 
 export default function Items() {
@@ -61,9 +61,10 @@ export default function Items() {
                   accessibilityState={{ checked: on }}
                 >
                   <View style={[styles.check, on && styles.checkOn]}>{on ? <Text style={styles.tick}>✓</Text> : null}</View>
+                  <Text style={styles.presetIcon}>{itemIcon(p.name) ?? ''}</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.presetName}>{p.name}</Text>
-                    <Text style={styles.meta}>{MOMENT_LABEL[p.moment]}</Text>
+                    {p.moment !== 'both' ? <Text style={styles.meta}>{MOMENT_LABEL[p.moment]}</Text> : null}
                   </View>
                 </Pressable>
               );
@@ -113,7 +114,7 @@ export default function Items() {
                     <Switch
                       value={onTrip.has(item.id)}
                       onValueChange={(on) => update((d) => setOnCurrentTrip(d, item.id, on, currentTrip?.id))}
-                      trackColor={{ true: colors.accent }}
+                      {...switchColors(onTrip.has(item.id))}
                       accessibilityLabel={`${item.name} on this trip`}
                     />
                   ) : null
@@ -121,6 +122,11 @@ export default function Items() {
               />
             ))}
           </Section>
+          {remaining.length > 0 ? (
+            <Pressable style={styles.secondary} onPress={() => setShowPresets(true)} accessibilityRole="button">
+              <Text style={styles.secondaryText}>+ Add common items</Text>
+            </Pressable>
+          ) : null}
           {currentTrip ? (
             <>
               <View style={styles.header}>
@@ -152,11 +158,7 @@ export default function Items() {
               ) : null}
             </>
           ) : null}
-          {remaining.length > 0 ? (
-            <Text style={styles.link} onPress={() => setShowPresets(true)} accessibilityRole="button">
-              Add common items
-            </Text>
-          ) : null}
+
         </>
       ) : null}
     </ScrollView>
@@ -180,7 +182,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   presetName: { fontSize: 16, color: colors.text },
-  meta: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  presetIcon: { fontSize: 20, width: 26, textAlign: 'center' },
+  meta: { fontSize: 14, color: colors.muted, marginTop: 2 },
   check: {
     width: 24,
     height: 24,
@@ -193,4 +196,14 @@ const styles = StyleSheet.create({
   checkOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   tick: { color: '#fff', fontWeight: '700', fontSize: 14 },
   link: { ...formStyles.link, textAlign: 'center', marginTop: space.l, padding: space.s },
+  secondary: {
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: -space.s,
+    marginBottom: space.xl,
+  },
+  secondaryText: { color: colors.accent, fontSize: 16, fontWeight: '600' },
 });
