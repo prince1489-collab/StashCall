@@ -87,15 +87,33 @@ export interface Restored {
   meId?: string;
 }
 
-/** Signs in with the code and finds the household the account belongs to. */
+/**
+ * Signs in with the code and finds the household the account belongs to.
+ * If the code already worked but finding the household failed (say the
+ * connection dropped), the phone is signed in to that account by now: a retry
+ * skips the code, which can't be used twice, and just looks again.
+ */
 export async function restoreWithCode(sb: SupabaseClient, email: string, code: string): Promise<Restored> {
-  const { data, error } = await sb.auth.verifyOtp({ email: tidyEmail(email), token: tidyCode(code), type: 'email' });
-  if (error || !data.user) throw problem(kindOf(error, 'bad-code'));
-  const uid = data.user.id;
+  const want = tidyEmail(email);
+  const { data: current } = await sb.auth.getSession();
+  let user = current.session?.user;
+  if (!user || user.is_anonymous || user.email?.toLowerCase() !== want) {
+    const { data, error } = await sb.auth.verifyOtp({ email: want, token: tidyCode(code), type: 'email' });
+    if (error || !data.user) throw problem(kindOf(error, 'bad-code'));
+    user = data.user;
+  }
+  return findBackup(sb, user);
+}
+
+/** The household a signed-in backup account belongs to. */
+export async function findBackup(
+  sb: SupabaseClient,
+  user: { id: string; user_metadata?: Record<string, unknown> },
+): Promise<Restored> {
   const { data: rows, error: membersError } = await sb
     .from('members')
     .select('household_id,joined_at')
-    .eq('user_id', uid)
+    .eq('user_id', user.id)
     .order('joined_at', { ascending: false })
     .limit(1);
   if (membersError) throw problem('failed');
@@ -103,7 +121,7 @@ export async function restoreWithCode(sb: SupabaseClient, email: string, code: s
   if (!householdId) throw problem('no-trips');
   const { data: house, error: houseError } = await sb.from('households').select('invite_code').eq('id', householdId).single();
   if (houseError || !house) throw problem('failed');
-  const meta = (data.user.user_metadata ?? {}) as { meId?: unknown };
+  const meta = (user.user_metadata ?? {}) as { meId?: unknown };
   return {
     householdId,
     inviteCode: (house as { invite_code: string }).invite_code,

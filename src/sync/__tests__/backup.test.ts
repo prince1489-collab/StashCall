@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { BackupProblem, looksLikeEmail, restoreWithCode, sendBackupCode, tidyCode } from '../backup';
 
 /** Just enough of a Supabase client for the backup calls. */
-function fakeClient(opts: { verify?: unknown; updateError?: unknown; members?: unknown[]; inviteCode?: string }) {
+function fakeClient(opts: {
+  verify?: unknown;
+  updateError?: unknown;
+  members?: unknown[];
+  inviteCode?: string;
+  session?: unknown;
+  onVerify?: () => void;
+}) {
   const query = (table: string) => {
     const q = {
       select: () => q,
@@ -17,7 +24,13 @@ function fakeClient(opts: { verify?: unknown; updateError?: unknown; members?: u
   return {
     auth: {
       updateUser: async () => ({ data: {}, error: opts.updateError ?? null }),
-      verifyOtp: async () => opts.verify ?? { data: { user: null }, error: { code: 'otp_expired', message: 'Token has expired or is invalid' } },
+      getSession: async () => ({ data: { session: opts.session ?? null } }),
+      verifyOtp: async () => {
+        opts.onVerify?.();
+        return (
+          opts.verify ?? { data: { user: null }, error: { code: 'otp_expired', message: 'Token has expired or is invalid' } }
+        );
+      },
       refreshSession: async () => ({}),
     },
     from: query,
@@ -52,5 +65,16 @@ describe('backup', () => {
     const e = await restoreWithCode(signedIn, 'me@example.com', '123456').catch((x: unknown) => x);
     expect(e).toBeInstanceOf(BackupProblem);
     expect((e as BackupProblem).kind).toBe('no-trips');
+  });
+
+  it('retries finding the household without using the code again', async () => {
+    let verified = 0;
+    const sb = fakeClient({
+      session: { user: { id: 'u1', email: 'me@example.com', is_anonymous: false, user_metadata: {} } },
+      members: [{ household_id: 'h1', joined_at: '2026-12-01' }],
+      onVerify: () => (verified += 1),
+    });
+    expect(await restoreWithCode(sb, 'Me@Example.com', '123456')).toMatchObject({ householdId: 'h1' });
+    expect(verified).toBe(0);
   });
 });

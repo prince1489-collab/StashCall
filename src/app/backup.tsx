@@ -65,7 +65,43 @@ export default function Backup() {
     );
   }
 
-  if (sync.backupEmail && mode === 'backup' && !sentTo) {
+  const toRestore = () => {
+    setMode('restore');
+    setSentTo(undefined);
+    setCode('');
+  };
+
+  // The account keeps its email after "Stop sharing", but nothing is backed
+  // up until this phone has a household again.
+  if (sync.backupEmail && !sync.householdId && mode === 'backup' && !sentTo) {
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.card}>
+          <Text style={styles.cardLabel}>Backup is off</Text>
+          <Text style={styles.cardEmail} selectable>
+            {sync.backupEmail}
+          </Text>
+          <Text style={styles.cardNote}>It stopped when you stopped sharing on this phone.</Text>
+        </View>
+        <PrimaryButton
+          label="Turn backup back on"
+          onPress={() =>
+            run(async () => {
+              await sync.create();
+            })
+          }
+          disabled={busy}
+        />
+        <Text style={styles.link} onPress={toRestore} accessibilityRole="button">
+          Restore from a backup instead
+        </Text>
+        <Text style={styles.note}>{WHAT_IS_KEPT}</Text>
+        {busy ? <ActivityIndicator color={colors.accent} /> : null}
+      </ScrollView>
+    );
+  }
+
+  if (sync.backupEmail && sync.householdId && mode === 'backup' && !sentTo) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.card}>
@@ -78,6 +114,9 @@ export default function Backup() {
         <Text style={styles.lead}>
           On a new phone, install StashCall, open Settings, Backup and new phone, and choose "Restore from a backup" with
           this email.
+        </Text>
+        <Text style={styles.link} onPress={toRestore} accessibilityRole="button">
+          Restore a different backup
         </Text>
         <Text style={styles.note}>{WHAT_IS_KEPT}</Text>
       </ScrollView>
