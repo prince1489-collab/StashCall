@@ -1,7 +1,7 @@
 import { ensureSignedIn, supabase } from '../sync/client';
 import { AIRPORTS, type Airport } from '../domain/airports';
 import type { FlightDetails } from '../domain/ticketParse';
-import type { FlightLive, LiveStatus } from '../domain/types';
+import type { FlightLive, LiveStatus, TimeBasis } from '../domain/types';
 
 /**
  * The two small functions on StashCall's Supabase server that hold the
@@ -31,6 +31,7 @@ async function call<T>(name: string, body: Record<string, unknown>): Promise<T |
 }
 
 const STATUSES: LiveStatus[] = ['scheduled', 'delayed', 'boarding', 'departed', 'landed', 'cancelled', 'diverted', 'unknown'];
+const BASES: TimeBasis[] = ['actual', 'airline', 'estimate', 'timetable'];
 const iso = (v: unknown) => (typeof v === 'string' && !Number.isNaN(new Date(v).getTime()) ? v : undefined);
 const str = (v: unknown) => (typeof v === 'string' && v.length < 20 ? v : undefined);
 
@@ -48,6 +49,12 @@ export async function fetchFlight(flight: string, date: string, from: string | u
     const v = str(r[k]);
     if (v) out[k] = v;
   }
+  for (const k of ['departsBasis', 'landsBasis'] as const) {
+    if (BASES.includes(r[k] as TimeBasis)) out[k] = r[k] as TimeBasis;
+  }
+  const updatedAt = iso(r.updatedAt);
+  if (updatedAt) out.updatedAt = updatedAt;
+  if (typeof r.liveFeed === 'boolean') out.liveFeed = r.liveFeed;
   return out;
 }
 

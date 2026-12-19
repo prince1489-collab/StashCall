@@ -2,18 +2,20 @@ import { flightLeg, joinLegs } from './ticketDraft';
 import type { FlightDetails, TicketDetails } from './ticketParse';
 import { AIRPORTS } from './airports';
 import { addMinutes, zonedToInstant } from './time';
-import type { FlightLeg, Person } from './types';
+import type { FlightLeg, LiveChecked, Person } from './types';
 
 /** One flight on a journey, for listing: "07:00 6E 2134 BOM → DEL from T1". */
 export interface JourneyFlight {
   departure: string;
+  /** The zone `departure` is in. */
+  timeZone?: string;
   flightNumber?: string;
   from?: string;
   to?: string;
   terminal?: string;
   late?: number;
   liveStatus?: string;
-  liveChecked?: { at: string; known: boolean };
+  liveChecked?: LiveChecked;
 }
 
 /** Every flight on a journey in order: the first, then each connection. */
@@ -21,6 +23,7 @@ export function journeyFlights(f: FlightLeg): JourneyFlight[] {
   const cs = f.connections ?? [];
   const first: JourneyFlight = {
     departure: f.departure,
+    timeZone: f.timeZone,
     flightNumber: f.flightNumber,
     from: f.airport,
     to: cs[0]?.airport ?? f.destination,
@@ -33,6 +36,7 @@ export function journeyFlights(f: FlightLeg): JourneyFlight[] {
     first,
     ...cs.map((c, i) => ({
       departure: c.departure,
+      timeZone: c.timeZone,
       flightNumber: c.flightNumber,
       from: c.airport,
       to: c.destination ?? cs[i + 1]?.airport ?? (i === cs.length - 1 ? f.destination : undefined),

@@ -1,8 +1,9 @@
 import { Link, router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
-import { livePlan } from '../../domain/live';
+import { liveLine, livePlan } from '../../domain/live';
+import { zonedToInstant } from '../../domain/time';
 import { isGoing, travellers, tripFor } from '../../domain/people';
 import { withTraffic } from '../../domain/traffic';
 import { tripChecklistText } from '../../domain/shareText';
@@ -407,11 +408,7 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
               .filter(Boolean)
               .join(' · ') || 'Flight'}
             {i > 0 && x.departure.slice(0, 10) !== flights[0].departure.slice(0, 10) ? ` · ${formatLocalDate(x.departure)}` : ''}
-            {x.liveChecked ? (
-              <Text style={[styles.liveLine, lead && styles.onNavyMuted]}>
-                {'\n'}Live: {x.liveChecked.known ? ([x.liveStatus, x.late ? `${x.late} min late` : undefined].filter(Boolean).join(', ') || 'on time') : 'no news yet'} · checked {clock(x.liveChecked.at)}
-              </Text>
-            ) : null}
+            {x.liveChecked ? <LiveLine x={x} lead={lead} /> : null}
           </Text>
         </View>
       ))}
@@ -419,6 +416,41 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
     </View>
   );
 }
+
+/**
+ * "Live: 20 min late (airline's new time) · info from 21:05 · checked 21:12",
+ * in amber with a nudge to the airline's app when it may be behind. Tap for
+ * where it comes from.
+ */
+function LiveLine({ x, lead }: { x: ReturnType<typeof journeyFlights>[number]; lead?: boolean }) {
+  let departs: Date | undefined;
+  try {
+    departs = x.timeZone ? zonedToInstant(x.departure, x.timeZone) : undefined;
+  } catch {
+    departs = undefined;
+  }
+  const line = liveLine(x, departs, new Date(), clock);
+  if (!line) return null;
+  return (
+    <Text
+      style={[styles.liveLine, lead && styles.onNavyMuted, line.stale && (lead ? styles.liveStaleOnNavy : styles.liveStale)]}
+      onPress={explainLive}
+      accessibilityRole="button"
+      accessibilityHint="Where live flight info comes from"
+    >
+      {'\n'}
+      {line.text}
+    </Text>
+  );
+}
+
+const explainLive = () =>
+  Alert.alert(
+    'Where live info comes from',
+    "Flight times come from AeroDataBox, a flight-data service, and StashCall checks it every few minutes near your flight.\n\n" +
+      "\"Airline's new time\" is a time the airline has announced. \"Estimate\" is the service's own guess, so StashCall tells you about it but doesn't move your plan. \"Info from\" is when the service last heard anything about the flight.\n\n" +
+      "Indian airlines often update late. If this disagrees with the airline's app, SMS or the airport screens, trust those.",
+  );
 
 /** "21:05", in this phone's own time. */
 function clock(iso: string): string {
@@ -485,6 +517,8 @@ const styles = StyleSheet.create({
   leg: { flexDirection: 'row', gap: space.m, alignItems: 'baseline' },
   legTime: { width: 48, fontSize: 15, fontFamily: fonts.bold, color: colors.text, fontVariant: ['tabular-nums'] },
   legText: { flex: 1, fontSize: 14, color: colors.text },
+  liveStale: { color: colors.warn, fontWeight: '600' },
+  liveStaleOnNavy: { color: colors.amber, fontWeight: '600' },
   liveLine: { fontSize: 12, color: colors.muted },
   onNavy: { color: '#fff' },
   onNavyMuted: { color: colors.onAccentMuted },
