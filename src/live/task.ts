@@ -2,6 +2,7 @@ import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
 import { refreshTravelDayNotice } from '../reminders/ongoing';
+import { refreshWidget } from '../widget/refresh';
 import { planAllReminders } from '../reminders/plan';
 import { syncReminders } from '../reminders/schedule';
 import { loadData, saveData } from '../storage/store';
@@ -66,7 +67,11 @@ TaskManager.defineTask(TASK, async () => {
         await syncReminders(planAllReminders(after, now), after.trips.map((t) => t.id));
       }
       // The travel-day notification moves on to the next step even when nothing was checked.
-      if (!(foreground as Foreground | null)) await refreshTravelDayNotice(await loadData(), new Date());
+      if (!(foreground as Foreground | null)) {
+        const latest = await loadData();
+        await refreshTravelDayNotice(latest, new Date());
+        refreshWidget(latest, new Date());
+      }
     }
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {

@@ -62,3 +62,10 @@ The app says it uses no special encryption (`ITSAppUsesNonExemptEncryption` in a
 ## Later builds
 
 Run the same `build` command again. Version numbers go up automatically.
+
+## Builds that add native code
+
+Some changes add Android code of StashCall's own (in `modules/`) or a library with native parts. Build those on their own, with nothing else new in the build, and open the app straight away. If it closes after the splash screen, the last native change is the cause, and it can be taken out alone.
+
+- `modules/stashcall-alarm`: full-screen alarms.
+- `modules/stashcall-widget`: the home-screen widget. After installing, long-press the home screen, tap **Widgets**, find **StashCall**, and drag the travel-day widget onto the screen.

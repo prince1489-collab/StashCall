@@ -3,7 +3,8 @@ import { isGoing, tripFor } from './people';
 import { stepDone } from './stepsDone';
 import { buildTimeline } from './timeline';
 import { withTraffic, type TrafficCheck } from './traffic';
-import { travelDay } from './travelDay';
+import { GRACE_MINUTES, LEAD_MINUTES, TAIL_MINUTES, groups, travelDay } from './travelDay';
+import { addMinutes } from './time';
 import { nextTrip } from './trips';
 import type { Trip } from './types';
 
@@ -30,16 +31,58 @@ export interface DayStatus {
   upcoming: { title: string; time: string; at: Date; detail?: string }[];
 }
 
-export function dayStatus(
-  data: { trips: Trip[]; meId?: string; traffic?: Record<string, TrafficCheck> },
-  now: Date,
-): DayStatus | undefined {
+/** The coming trip as this phone's person flies it, with live times and its steps. */
+function comingPlan(data: { trips: Trip[]; meId?: string; traffic?: Record<string, TrafficCheck> }, now: Date) {
   const mine = nextTrip(data.trips.filter((t) => isGoing(t, data.meId)).map((t) => tripFor(t, data.meId)), now);
   const trip = mine && data.trips.find((t) => t.id === mine.id);
   if (!trip) return undefined;
   const plan = withTraffic(livePlan(trip, data.meId), data.traffic, now);
   const steps = buildTimeline(plan);
   const done = (s: (typeof steps)[number]) => !!stepDone(plan, data.meId, s, steps);
+  return { trip, plan, steps, done };
+}
+
+/** What the home-screen widget needs to move on by itself (see WidgetState.kt). */
+export interface WidgetState {
+  graceMinutes: number;
+  days: { label: string; from: number; to: number; steps: { title: string; time: string; at: number; detail?: string }[] }[];
+  idle: { title: string; text?: string };
+}
+
+/**
+ * The coming trip's travel days for the widget: each day's window (an hour
+ * before its first step until half an hour after its last) and its steps
+ * not done yet, so the widget can show "now" and "then" at any moment
+ * without the app. Other days it shows the next trip.
+ */
+export function widgetState(data: { trips: Trip[]; meId?: string; traffic?: Record<string, TrafficCheck> }, now: Date): WidgetState {
+  const c = comingPlan(data, now);
+  if (!c) return { graceMinutes: GRACE_MINUTES, days: [], idle: { title: 'No trips yet', text: 'Add one in StashCall' } };
+  const days = groups(c.steps)
+    .map((g) => ({
+      label: `Travel day · ${c.trip.name}`,
+      from: addMinutes(g[0].at, -LEAD_MINUTES).getTime(),
+      to: addMinutes(g[g.length - 1].at, TAIL_MINUTES).getTime(),
+      steps: g
+        .filter((s) => !c.done(s))
+        .map((s) => ({ title: s.title, time: s.localTime, at: s.at.getTime(), ...(s.detail && { detail: s.detail }) })),
+    }))
+    .filter((d) => d.to >= now.getTime());
+  const first = c.steps.filter((s) => s.at.getTime() >= now.getTime()).sort((a, b) => a.at.getTime() - b.at.getTime())[0];
+  const when = first
+    ? first.at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: first.timeZone })
+    : undefined;
+  const idle = first && when ? { title: c.trip.name, text: `Next: ${first.title}, ${when}` } : { title: 'No trips coming up', text: 'Add one in StashCall' };
+  return { graceMinutes: GRACE_MINUTES, days, idle };
+}
+
+export function dayStatus(
+  data: { trips: Trip[]; meId?: string; traffic?: Record<string, TrafficCheck> },
+  now: Date,
+): DayStatus | undefined {
+  const c = comingPlan(data, now);
+  if (!c) return undefined;
+  const { trip, steps, done } = c;
   const day = travelDay(steps, now, done);
   if (!day) return undefined;
   const s = day.now;

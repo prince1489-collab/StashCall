@@ -1,0 +1,4 @@
+<resources>
+  <string name="stashcall_widget_label">StashCall travel day</string>
+  <string name="stashcall_widget_description">What to do now and next on a travel day</string>
+</resources>
