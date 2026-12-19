@@ -66,13 +66,13 @@ TaskManager.defineTask(TASK, async () => {
         await tell([...flightNews(before, after, now), ...r.alerts]);
         await syncReminders(planAllReminders(after, now), after.trips.map((t) => t.id));
       }
-      // The travel-day notification moves on to the next step even when nothing was checked.
-      if (!(foreground as Foreground | null)) {
-        const latest = await loadData();
-        await refreshTravelDayNotice(latest, new Date());
-        refreshWidget(latest, new Date());
-      }
     }
+    // The travel-day notification and widget move on to the next step even when nothing
+    // was checked, and also when the app is open but in the background, where
+    // its own timer may not run. Both only re-post when the words change.
+    const latest = await loadData();
+    await refreshTravelDayNotice(latest, new Date());
+    refreshWidget(latest, new Date());
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;
