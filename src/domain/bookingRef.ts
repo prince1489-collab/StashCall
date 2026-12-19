@@ -197,6 +197,12 @@ export function keepRefs<D extends { checkIn?: CheckInDetails }>(data: D, tripId
   return { ...data, checkIn: { ...data.checkIn, refs: { ...refs, [tripId]: mergeRefs(refs[tripId], theirs) } } };
 }
 
+/** The surname in a full name like "Bajrang Singh"; none for a single word. */
+export function surnameFrom(fullName: string | undefined): string | undefined {
+  const words = fullName?.trim().split(/\s+/).filter(Boolean) ?? [];
+  return words.length > 1 ? words[words.length - 1] : undefined;
+}
+
 /**
  * This person's surname as a ticket prints it: the word after their first
  * name, as in "Ms. Vidhi Ruparel" for Vidhi. Undefined when their name

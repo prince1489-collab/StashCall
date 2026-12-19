@@ -15,6 +15,8 @@ import { journeyFlights, namedOn, sortJourneys } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
 import { countryName } from '../../domain/countries';
 import { CountryPicker } from '../../ui/CountryPicker';
+import { WhoGoing } from '../../ui/WhoGoing';
+import { newTripGoing } from '../../domain/groups';
 import type { FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
 import { blankStop, checkoutStop, stopName, withReadStops } from '../../domain/stops';
 import { deletePhoto, pickTickets } from '../../storage/photos';
@@ -141,8 +143,11 @@ export default function EditTrip() {
 
   // Ticket screenshots added on this screen. They're deleted again if the
   // trip isn't saved, so a cancelled form leaves nothing behind.
-  // Who is going: everyone unless the trip says otherwise.
-  const [going, setGoing] = useState<string[]>(existing?.travellerIds ?? data.owners.map((p) => p.id));
+  // Who is going: everyone unless the trip says otherwise. A new trip starts
+  // with the choice set in People (Just me, a group), or everyone.
+  const [going, setGoing] = useState<string[]>(() =>
+    existing ? (existing.travellerIds ?? data.owners.map((p) => p.id)) : newTripGoing(data),
+  );
   const [added, setAdded] = useState<Ticket[]>([]);
   const [reading, setReading] = useState(false);
   const [readNote, setReadNote] = useState<string | null>(null);
@@ -707,22 +712,7 @@ export default function EditTrip() {
 
       {data.owners.length > 0 ? (
         <Section title="Who's going?">
-          <View style={styles.people}>
-            {data.owners.map((p) => {
-              const on = going.includes(p.id);
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => setGoing((g) => (on ? g.filter((x) => x !== p.id) : [...g, p.id]))}
-                  style={[styles.person, on && styles.personOn]}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                >
-                  <Text style={[styles.personText, on && styles.personTextOn]}>{on ? '✓ ' : ''}{p.name}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <WhoGoing going={going} onChange={setGoing} />
         </Section>
       ) : null}
 

@@ -112,12 +112,15 @@ export function sortJourneys(readings: TicketDetails[], fallbackZone: string): S
  */
 export function namedOn(text: string | undefined, people: Person[]): Person[] {
   if (!text) return [];
-  return people.filter((p) => {
-    const first = p.name.trim().split(/\s+/)[0];
-    if (!first || first.length < 3) return false;
-    const esc = first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`\\b${esc}\\b`, 'i').test(text);
-  });
+  return people.filter((p) =>
+    // The first name they go by, or the first name on their passport: "Dad" won't be on a ticket, "Bajrang" will.
+    [p.name, p.fullName].some((n) => {
+      const first = n?.trim().split(/\s+/)[0];
+      if (!first || first.length < 3) return false;
+      const esc = first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`\\b${esc}\\b`, 'i').test(text);
+    }),
+  );
 }
 
 /**
