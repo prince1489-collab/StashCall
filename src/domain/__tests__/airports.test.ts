@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { AIRPORTS, CITY_NAMES } from '../airports';
-import { parseTicketText } from '../ticketParse';
+import { labelAt, parseTicketText } from '../ticketParse';
 
 const today = new Date('2026-12-16T10:00:00Z');
 
@@ -30,4 +30,19 @@ describe('Indian airports', () => {
     expect(d.departure).toBe('2027-02-08T06:20');
     expect(d.arrival).toBe('2027-02-08T08:35');
   });
+
+  it('reads "Goa (Mopa)" as one stop', () => {
+    const d = parseTicketText(['IndiGo 6E 6123\nGoa (Mopa) to Mumbai\n18 Jan 2027\nDeparture 09:00 Arrival 10:15'], today);
+    expect(d.from?.code).toBe('GOX');
+    expect(d.to?.code).toBe('BOM');
+  });
+
+  it('keeps a label printed after the time', () => {
+    const text = 'Delhi 11:00 Arrival\nDeparture 09:00';
+    expect(labelAt(text, text.indexOf('11:00'))).toMatch(/Arrival/);
+    expect(labelAt(text, text.indexOf('09:00'))).toMatch(/Departure/);
+    const shared = 'Departure 06:20 Arrival 07:35';
+    expect(labelAt(shared, shared.indexOf('07:35'))).not.toMatch(/Departure/);
+  });
 });
+

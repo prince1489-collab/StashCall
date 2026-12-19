@@ -111,13 +111,18 @@ function lineAt(text: string, index: number): string {
  * the previous time. "Departure 06:20 Arrival 07:35" labels 07:35 "Arrival"
  * and 06:20 "Departure". A time with nothing before it takes its whole line.
  */
-function labelAt(text: string, index: number): string {
+export function labelAt(text: string, index: number): string {
   const start = text.lastIndexOf('\n', index - 1) + 1;
   const before = text.slice(start, index);
   const lastTime = [...before.matchAll(/\d[:.h]\d\d\b(?:\s*[ap]\.?\s?m\b\.?)?/gi)].pop();
   const label = lastTime ? before.slice(lastTime.index + lastTime[0].length) : before;
-  return /[a-z]/i.test(label) ? label : lineAt(text, index);
+  // Only a known label counts ("Departure", "Arrival", "Boarding"...). A
+  // city name before the time ("Delhi 11:00 Arrival") isn't one, and the
+  // label may be printed after the time, so then the whole line is read.
+  return TIME_LABEL.test(label) ? label : lineAt(text, index);
 }
+
+const TIME_LABEL = /depart|arriv|land|board|gate|check[\s-]?in|clos|duration|take[\s-]?off|\bst[ad]\b|\bet[ad]\b|reach|leav/i;
 
 /**
  * OCR often reads the 0 in "02:15" as the letter O, or 1 as I or l. Fix
@@ -215,7 +220,15 @@ function airportHits(text: string): { index: number; end: number; airport: Airpo
     const a = BY_CITY.get(m[1].toLowerCase());
     if (a) hits.push({ index: m.index, end: m.index + m[0].length, airport: coded.get(a.city) ?? a });
   }
-  return hits.sort((a, b) => a.index - b.index);
+  hits.sort((a, b) => a.index - b.index);
+  // "Goa (Mopa)" or "Mumbai - Chhatrapati Shivaji" is one stop: a city
+  // followed by one of its airports' names is that airport, not two stops.
+  const isCity = (h: (typeof hits)[number]) => text.slice(h.index, h.end).toLowerCase() === h.airport.city.toLowerCase();
+  return hits.filter((h, i) => {
+    const next = hits[i + 1];
+    if (!next || next.airport.city !== h.airport.city || !isCity(h) || isCity(next)) return true;
+    return !/^[\s(\[,–—-]{0,4}$/.test(text.slice(h.end, next.index));
+  });
 }
 
 /**
