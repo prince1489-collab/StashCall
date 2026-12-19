@@ -51,8 +51,7 @@ export function Tickets({ trip, compact = false }: { trip: Trip; compact?: boole
       </View>
       {tickets.length === 0 ? (
         <Text style={styles.hint}>
-          Keep your boarding pass or booking here. Add a screenshot, or share one to StashCall from your gallery or
-          WhatsApp.
+          Bookings for everyone on the trip. Add a screenshot or share one in.
         </Text>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
@@ -89,12 +88,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderRadius: 12,
     padding: space.l,
-    marginVertical: space.m,
+    marginVertical: space.s,
   },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 16, fontFamily: fonts.bold, color: colors.text },
   link: { fontSize: 16, color: colors.accent, fontWeight: '600' },
-  hint: { fontSize: 14, color: colors.muted, marginTop: space.s, lineHeight: 20 },
+  hint: { fontSize: 14, color: colors.muted, marginTop: space.xs, lineHeight: 20 },
   row: { gap: space.m, marginTop: space.m },
   thumb: { width: 72, height: 120, borderRadius: 8, backgroundColor: colors.bg },
 });

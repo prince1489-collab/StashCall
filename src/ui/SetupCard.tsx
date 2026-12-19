@@ -35,25 +35,22 @@ export function SetupCard() {
       <View style={styles.head}>
         <Text style={styles.title}>Finish setting up</Text>
         <Text style={styles.count}>
-          {steps.length - left} of {steps.length}
+          {steps.length - left} of {steps.length} done
         </Text>
       </View>
-      {steps.map((s) => (
-        <Pressable
-          key={s.key}
-          onPress={s.done ? undefined : () => void open(s.key)}
-          style={styles.row}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: s.done, checked: s.done }}
-        >
-          <View style={[styles.tick, s.done && styles.tickDone]}>{s.done ? <Text style={styles.tickText}>✓</Text> : null}</View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.step, s.done && styles.stepDone]}>{s.title}</Text>
-            {s.done ? null : <Text style={styles.why}>{s.why}</Text>}
-          </View>
-          {s.done ? null : <Text style={styles.chevron}>›</Text>}
-        </Pressable>
-      ))}
+      {/* Only what's left: the count says how much is already done. */}
+      {steps
+        .filter((s) => !s.done)
+        .map((s) => (
+          <Pressable key={s.key} onPress={() => void open(s.key)} style={styles.row} accessibilityRole="button">
+            <View style={styles.tick} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.step}>{s.title}</Text>
+              <Text style={styles.why}>{s.why}</Text>
+            </View>
+            <Text style={styles.chevron}>›</Text>
+          </Pressable>
+        ))}
       <Text style={styles.hide} onPress={() => update((d) => ({ ...d, setupHidden: true }))} accessibilityRole="button">
         Hide
       </Text>
@@ -84,12 +81,9 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     overflow: 'hidden',
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.s },
   tick: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.amber, alignItems: 'center', justifyContent: 'center' },
-  tickDone: { backgroundColor: colors.done, borderColor: colors.done },
-  tickText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   step: { fontSize: 16, color: colors.text, fontWeight: '600' },
-  stepDone: { color: colors.muted, fontWeight: '400', textDecorationLine: 'line-through' },
   why: { fontSize: 14, color: colors.muted, marginTop: 1 },
   chevron: { fontSize: 22, color: colors.muted },
   hide: { fontSize: 15, color: colors.muted, textAlign: 'right', padding: space.s },
