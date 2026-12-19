@@ -1,5 +1,5 @@
 import { instantToZoned, zonedToInstant } from './time';
-import { AIRPORTS, type Airport } from './airports';
+import { AIRPORTS, CITY_NAMES, type Airport } from './airports';
 import type { LocalDateTime } from './types';
 
 /**
@@ -60,7 +60,8 @@ export function findDates(text: string): Found<Day>[] {
   const year = (s?: string) => (s ? Number(s.length === 2 ? `20${s}` : s) : undefined);
 
   // 19 February 2027, 19 Feb, 19FEB, 19-Feb-27
-  for (const m of text.matchAll(new RegExp(`\\b(\\d{1,2})${ORD}[\\s\\-]*${MONTH}\\b\\.?(?:[\\s,\\-]*(\\d{4}|\\d{2}(?![:.]?\\d)))?`, 'gi'))) {
+  // 18JAN27 too, as printed on boarding passes.
+  for (const m of text.matchAll(new RegExp(`\\b(\\d{1,2})${ORD}[\\s\\-]*${MONTH}(?:\\b|(?=\\d{2}\\b))\\.?(?:[\\s,\\-]*(\\d{4}|\\d{2}(?![:.]?\\d)))?`, 'gi'))) {
     add(m as RegExpExecArray, { d: Number(m[1]), m: monthOf(m[2]), y: year(m[3]) });
   }
   // February 19, 2027
@@ -104,6 +105,24 @@ function lineAt(text: string, index: number): string {
   const end = text.indexOf('\n', index);
   return text.slice(start, end === -1 ? undefined : end);
 }
+
+/**
+ * The words that label a time: what's printed before it on its line, back to
+ * the previous time. "Departure 06:20 Arrival 07:35" labels 07:35 "Arrival"
+ * and 06:20 "Departure". A time with nothing before it takes its whole line.
+ */
+export function labelAt(text: string, index: number): string {
+  const start = text.lastIndexOf('\n', index - 1) + 1;
+  const before = text.slice(start, index);
+  const lastTime = [...before.matchAll(/\d[:.h]\d\d\b(?:\s*[ap]\.?\s?m\b\.?)?/gi)].pop();
+  const label = lastTime ? before.slice(lastTime.index + lastTime[0].length) : before;
+  // Only a known label counts ("Departure", "Arrival", "Boarding"...). A
+  // city name before the time ("Delhi 11:00 Arrival") isn't one, and the
+  // label may be printed after the time, so then the whole line is read.
+  return TIME_LABEL.test(label) ? label : lineAt(text, index);
+}
+
+const TIME_LABEL = /depart|arriv|land|board|gate|check[\s-]?in|clos|duration|take[\s-]?off|\bst[ad]\b|\bet[ad]\b|reach|leav/i;
 
 /**
  * OCR often reads the 0 in "02:15" as the letter O, or 1 as I or l. Fix
@@ -152,7 +171,7 @@ function findFlightNumber(text: string): string | undefined {
  * is QP1111. OCR reads 1 as l, I or |, two 1s run together as n, and 0 as O.
  */
 function misreadFlightNumber(text: string): string | undefined {
-  const AIRLINE = /\b(air|airways|airlines|indigo|akasa|vistara|spicejet|emirates|qatar|etihad)\b/i;
+  const AIRLINE = /\b(air|airways|airlines|indigo|akasa|vistara|spicejet|emirates|qatar|etihad|alliance|flybig|fly91)\b/i;
   for (const m of text.matchAll(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?-?\s?([0-9lI|Oon]{2,6})\b/g)) {
     if (!AIRLINE.test(lineAt(text, m.index)) || !/\d/.test(m[2])) continue;
     if (/\d/.test(m[1]) && !DIGIT_AIRLINES.has(m[1])) continue;
@@ -162,10 +181,18 @@ function misreadFlightNumber(text: string): string | undefined {
   return undefined;
 }
 
-/** The first airport listed for each city: "Delhi" → DEL. */
+/** The first airport listed for each city, and other names for it: "Delhi" and "New Delhi" → DEL. */
 const BY_CITY = new Map<string, Airport>();
 for (const a of Object.values(AIRPORTS)) if (!BY_CITY.has(a.city.toLowerCase())) BY_CITY.set(a.city.toLowerCase(), a);
-const CITY = new RegExp(`\\b(${[...BY_CITY.keys()].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'gi');
+for (const [name, code] of Object.entries(CITY_NAMES)) if (AIRPORTS[code]) BY_CITY.set(name, AIRPORTS[code]);
+// Longest first, so "New Delhi" wins over "Delhi" and "Navi Mumbai" over "Mumbai".
+const CITY = new RegExp(
+  `\\b(${[...BY_CITY.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')})\\b`,
+  'gi',
+);
 
 /**
  * Airports in the order they appear, by code ("DEL") or, when a booking
@@ -193,7 +220,15 @@ function airportHits(text: string): { index: number; end: number; airport: Airpo
     const a = BY_CITY.get(m[1].toLowerCase());
     if (a) hits.push({ index: m.index, end: m.index + m[0].length, airport: coded.get(a.city) ?? a });
   }
-  return hits.sort((a, b) => a.index - b.index);
+  hits.sort((a, b) => a.index - b.index);
+  // "Goa (Mopa)" or "Mumbai - Chhatrapati Shivaji" is one stop: a city
+  // followed by one of its airports' names is that airport, not two stops.
+  const isCity = (h: (typeof hits)[number]) => text.slice(h.index, h.end).toLowerCase() === h.airport.city.toLowerCase();
+  return hits.filter((h, i) => {
+    const next = hits[i + 1];
+    if (!next || next.airport.city !== h.airport.city || !isCity(h) || isCity(next)) return true;
+    return !/^[\s(\[,–—-]{0,4}$/.test(text.slice(h.end, next.index));
+  });
 }
 
 /**
@@ -573,7 +608,8 @@ function arrivalAfter(
 }
 
 /** Airline codes that contain a digit: IndiGo, Go First, AirAsia India, easyJet, Wizz, JetBlue, Frontier, Cebu, Jet. */
-const DIGIT_AIRLINES = new Set(['6E', 'G8', 'I5', 'U2', 'W6', 'B6', 'F9', '5J', '9W']);
+// 9I Alliance Air, S5 Star Air, S9 Flybig, G9/3L Air Arabia, J9 Jazeera.
+const DIGIT_AIRLINES = new Set(['6E', 'G8', 'I5', 'U2', 'W6', 'B6', 'F9', '5J', '9W', '9I', 'S5', 'S9', 'G9', '3L', 'J9']);
 
 /**
  * Splits text at each distinct flight number ("BA137 … BA138 …"). Returns
@@ -627,7 +663,7 @@ function parseFlight(flightText: string, today: Date): FlightDetails {
     const dates = findDates(flightText);
     const insideDate = (t: Found<string>) => dates.some((f) => t.index < f.end && t.end > f.index);
     const candidates = findTimes(flightText).filter(
-      (t) => t.index >= date.index - 40 && !insideDate(t) && !NOT_DEPARTURE.test(lineAt(flightText, t.index)),
+      (t) => t.index >= date.index - 40 && !insideDate(t) && !NOT_DEPARTURE.test(labelAt(flightText, t.index)),
     );
     const time =
       labelledDeparture(flightText) ??
@@ -643,7 +679,7 @@ function parseFlight(flightText: string, today: Date): FlightDetails {
           t.index > time.index &&
           t.value !== time.value &&
           !insideDate(t) &&
-          !/board|gate|check[\s-]?in|clos|depart|duration/i.test(lineAt(flightText, t.index)),
+          !/board|gate|check[\s-]?in|clos|depart|duration/i.test(labelAt(flightText, t.index)),
       )[0];
       if (after) {
         const day = dates.filter((d) => d.index > time.index && d.end <= after.index).pop();
