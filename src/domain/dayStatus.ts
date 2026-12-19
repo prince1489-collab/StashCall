@@ -46,7 +46,12 @@ function comingPlan(data: { trips: Trip[]; meId?: string; traffic?: Record<strin
 export interface WidgetState {
   graceMinutes: number;
   days: { label: string; from: number; to: number; steps: { title: string; time: string; at: number; detail?: string }[] }[];
-  idle: { title: string; text?: string };
+  /**
+   * Between travel days: the trip's name and "Next: <step>, <day>". `next`
+   * lists the first step of each day still to come, so the widget moves the
+   * line on by itself; once none is left it shows "No trips coming up".
+   */
+  idle: { title: string; text?: string; next?: { title: string; at: number; when: string }[] };
 }
 
 /**
@@ -68,11 +73,15 @@ export function widgetState(data: { trips: Trip[]; meId?: string; traffic?: Reco
         .map((s) => ({ title: s.title, time: s.localTime, at: s.at.getTime(), ...(s.detail && { detail: s.detail }) })),
     }))
     .filter((d) => d.to >= now.getTime());
-  const first = c.steps.filter((s) => s.at.getTime() >= now.getTime()).sort((a, b) => a.at.getTime() - b.at.getTime())[0];
-  const when = first
-    ? first.at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: first.timeZone })
-    : undefined;
-  const idle = first && when ? { title: c.trip.name, text: `Next: ${first.title}, ${when}` } : { title: 'No trips coming up', text: 'Add one in StashCall' };
+  const dayOf = (s: { at: Date; timeZone?: string }) =>
+    s.at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: s.timeZone });
+  const next = groups(c.steps)
+    .map((g) => g.find((s) => !c.done(s)))
+    .filter((s): s is NonNullable<typeof s> => !!s && s.at.getTime() >= now.getTime())
+    .map((s) => ({ title: s.title, at: s.at.getTime(), when: dayOf(s) }));
+  const idle = next[0]
+    ? { title: c.trip.name, text: `Next: ${next[0].title}, ${next[0].when}`, next }
+    : { title: 'No trips coming up', text: 'Add one in StashCall' };
   return { graceMinutes: GRACE_MINUTES, days, idle };
 }
 
