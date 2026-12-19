@@ -66,3 +66,26 @@ describe('flight-status for filling in a trip', () => {
     });
   });
 });
+
+describe('how far to trust it', () => {
+  it('says where each time came from and when the service last heard', () => {
+    const f = { ...lateEvening, lastUpdatedUtc: '2026-12-01 14:50Z' };
+    expect(pick(f)).toMatchObject({
+      source: 'AeroDataBox',
+      departsBasis: 'timetable',
+      landsBasis: 'estimate',
+      updatedAt: '2026-12-01T14:50:00.000Z',
+      liveFeed: true,
+    });
+  });
+
+  it("calls an airline's revised departure the airline's time", () => {
+    const f = { ...lateEvening, departure: { ...lateEvening.departure, revisedTime: { utc: '2026-12-01 16:05Z' } } };
+    expect(pick(f).departsBasis).toBe('airline');
+  });
+
+  it('knows a flight with only the timetable', () => {
+    const f = { ...lateEvening, arrival: { ...lateEvening.arrival, quality: ['Basic'] } };
+    expect(pick(f).liveFeed).toBe(false);
+  });
+});

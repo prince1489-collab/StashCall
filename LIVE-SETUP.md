@@ -86,3 +86,14 @@ Background checks need the `expo-background-task` and `expo-task-manager`
 packages, so run `npm install` after `git pull` before building. They are
 loaded so that a problem with them can't stop the app opening (see
 `index.js`).
+
+## Updating the flight-status function
+
+When `supabase/functions/flight-status/index.ts` changes (as it did for "honest live status": source, how fresh and timetable-only), redeploy it:
+
+1. Supabase → **Edge Functions → flight-status → Code**.
+2. Select everything in the editor and delete it.
+3. Open `supabase/functions/flight-status/index.ts` on GitHub (main branch), press **Copy raw file**, and paste it in.
+4. Press **Deploy**. Leave **Verify JWT** as it was (on).
+
+Until it's redeployed the app still works; the Live line just doesn't say where times came from or how fresh they are.

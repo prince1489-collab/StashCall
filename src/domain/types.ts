@@ -110,7 +110,7 @@ export interface FlightLeg {
   /** Shown only, never saved: the live status word, like "Cancelled" or "Landed". */
   liveStatus?: string;
   /** Shown only, never saved: when live status was last checked, and whether the service knew the flight. */
-  liveChecked?: { at: string; known: boolean };
+  liveChecked?: LiveChecked;
   /** Shown only, never saved: live drive time to the airport and when it was checked. */
   traffic?: { minutes: number; at: string };
   /** The ride on after landing, checked with live traffic: for showing only. */
@@ -136,7 +136,7 @@ export interface Connection {
   /** Shown only, never saved: the live status word. */
   liveStatus?: string;
   /** Shown only, never saved: when live status was last checked. */
-  liveChecked?: { at: string; known: boolean };
+  liveChecked?: LiveChecked;
 }
 
 export interface HotelCheckout {
@@ -244,6 +244,29 @@ export interface FlightLive {
   arrivalTerminal?: string;
   /** When it was checked, as an ISO instant. */
   checkedAt: string;
+  /** Where the departure and landing times came from. Unset from older servers. */
+  departsBasis?: TimeBasis;
+  landsBasis?: TimeBasis;
+  /** When the flight service last heard anything about this flight, as an ISO instant. */
+  updatedAt?: string;
+  /** The service has live tracking for this flight, not only the timetable. */
+  liveFeed?: boolean;
+}
+
+/** actual: off the runway; airline: the airline's own new time; estimate: the service's guess; timetable: the schedule. */
+export type TimeBasis = 'actual' | 'airline' | 'estimate' | 'timetable';
+
+/** Shown only, never saved: when live status was checked and how far to trust it. */
+export interface LiveChecked {
+  at: string;
+  /** The service knew the flight. */
+  known: boolean;
+  /** When the service last heard about the flight. */
+  updatedAt?: string;
+  /** Where the departure time shown came from. */
+  basis?: TimeBasis;
+  /** Only the timetable: the service has no live tracking for it. */
+  timetableOnly?: boolean;
 }
 
 export type LiveStatus = 'scheduled' | 'delayed' | 'boarding' | 'departed' | 'landed' | 'cancelled' | 'diverted' | 'unknown';
