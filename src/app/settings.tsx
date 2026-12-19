@@ -21,6 +21,7 @@ import { ReminderStatus } from '../ui/ReminderStatus';
 import { NATIVE_ALARMS, setFullScreenAlarms, useFullScreenAlarms } from '../reminders/nativeAlarm';
 import { useReminders } from '../reminders/Reminders';
 import { ONGOING_SUPPORTED, setTravelDayNotice, useTravelDayNotice } from '../reminders/ongoing';
+import { HAS_WIDGET } from '../widget/refresh';
 import { colors, space } from '../ui/theme';
 
 export default function Settings() {
@@ -113,6 +114,7 @@ export default function Settings() {
             onChange={(v) => void setTravelDayNotice(v)}
           />
         ) : null}
+        {HAS_WIDGET ? <Row label="Home-screen widget" hint="Long-press your home screen, tap Widgets, then pick StashCall." /> : null}
       </Section>
 
       <Section title="Travel insurance">

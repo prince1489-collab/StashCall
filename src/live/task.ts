@@ -2,6 +2,7 @@ import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
 import { refreshTravelDayNotice } from '../reminders/ongoing';
+import { refreshWidget } from '../widget/refresh';
 import { planAllReminders } from '../reminders/plan';
 import { syncReminders } from '../reminders/schedule';
 import { loadData, saveData } from '../storage/store';
@@ -66,10 +67,12 @@ TaskManager.defineTask(TASK, async () => {
         await syncReminders(planAllReminders(after, now), after.trips.map((t) => t.id));
       }
     }
-    // The travel-day notification moves on to the next step even when nothing
+    // The travel-day notification and widget move on to the next step even when nothing
     // was checked, and also when the app is open but in the background, where
-    // its own timer may not run. It only re-posts when the words change.
-    await refreshTravelDayNotice(await loadData(), new Date());
+    // its own timer may not run. Both only re-post when the words change.
+    const latest = await loadData();
+    await refreshTravelDayNotice(latest, new Date());
+    refreshWidget(latest, new Date());
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;
