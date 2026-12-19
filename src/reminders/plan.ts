@@ -1,6 +1,7 @@
 import { buildTimeline } from '../domain/timeline';
 import { reminderItems } from '../domain/tripItems';
 import { checkIns } from '../domain/checkin';
+import { travellers, tripFor } from '../domain/people';
 import { stepDone, stepFlight } from '../domain/stepsDone';
 import { livePlan } from '../domain/live';
 import { isGoing } from '../domain/people';
@@ -39,8 +40,34 @@ export interface PlannedReminder {
   stop?: string;
 }
 
+/**
+ * Everyone else on the trip, by the flights they take: "6E2008" → ["Dad"].
+ * For "check in together", so a family's seats can be next to each other.
+ */
+export function fellowsByFlight(trip: Trip, people: Person[], meId?: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const p of travellers(trip, people)) {
+    if (p.id === meId) continue;
+    const plan = tripFor(trip, p.id);
+    for (const leg of [plan.flight, ...(plan.stops ?? []).map((s) => s.flight), plan.returnFlight]) {
+      for (const f of leg ? [leg, ...(leg.connections ?? [])] : []) {
+        if (!f.flightNumber) continue;
+        const names = (out[f.flightNumber] ??= []);
+        if (!names.includes(p.name)) names.push(p.name);
+      }
+    }
+  }
+  return out;
+}
+
+/** "Check in Dad and Asha with you, so you can sit together. " or nothing. */
+function togetherLine(flights: string[], fellows: Record<string, string[]> | undefined): string {
+  const names = [...new Set(flights.flatMap((f) => fellows?.[f] ?? []))];
+  return names.length > 0 ? `Check in ${listItems(names)} at the same time, so you can sit together. ` : '';
+}
+
 /** "Check in for QP1111" when online check-in opens, a tap away from the airline. */
-export function planCheckInReminders(trip: Trip, now: Date, meId?: string): PlannedReminder[] {
+export function planCheckInReminders(trip: Trip, now: Date, meId?: string, fellows?: Record<string, string[]>): PlannedReminder[] {
   // Checked in already, and ticked it off: no nudge.
   const steps = buildTimeline(trip);
   // Matched by flight, not time: two airlines' check-ins can open at once.
@@ -53,9 +80,9 @@ export function planCheckInReminders(trip: Trip, now: Date, meId?: string): Plan
       id: `${trip.id}:checkin:${c.flightNumbers[0]}`,
       at: c.at,
       title: `Check in for ${listItems(c.flightNumbers)}`,
-      body: `${c.airline} online check-in should be open now${c.home ? ' for your flight home' : ''}. ${
+      body: `${c.airline} online check-in should be open now${c.home ? ' for your flight home' : ''}. ${togetherLine(c.flightNumbers, fellows)}${
         c.url ? 'Tap to check in: StashCall fills in your PNR.' : 'Use their app or website.'
-      }`,
+      }${c.auto ? ` ${c.auto}` : ''}`,
       kind: 'checkin' as const,
       critical: false,
       tripId: trip.id,
@@ -103,7 +130,7 @@ const FOLLOW_UP_TIME = '19:00';
  * few hours by then and it's well before leaving. Seats go and some
  * airlines charge at the airport, so it's worth one more nudge, no more.
  */
-export function planCheckInFollowUps(trip: Trip, now: Date, meId?: string): PlannedReminder[] {
+export function planCheckInFollowUps(trip: Trip, now: Date, meId?: string, fellows?: Record<string, string[]>): PlannedReminder[] {
   const steps = buildTimeline(trip);
   const done = steps.filter((s) => s.kind === 'checkin' && stepDone(trip, meId, s, steps)).map(stepFlight);
   const out: PlannedReminder[] = [];
@@ -120,9 +147,51 @@ export function planCheckInFollowUps(trip: Trip, now: Date, meId?: string): Plan
       id: `${trip.id}:checkin:${c.flightNumbers[0]}:again`,
       at,
       title: `Still to check in for ${listItems(c.flightNumbers)}`,
-      body: `Check in tonight${c.home ? ' for your flight home' : ''} to keep your seats together and skip the counter. ${
+      body: `Check in tonight${c.home ? ' for your flight home' : ''} to keep your seats together and skip the counter. ${togetherLine(c.flightNumbers, fellows)}${
         c.url ? 'Tap to check in: StashCall fills in your PNR.' : `Use ${c.airline}'s app or website.`
       } Already done? Tick it off in StashCall.`,
+      kind: 'checkin',
+      critical: false,
+      tripId: trip.id,
+      hasItems: false,
+      ...(c.url && { url: c.url, flight: c.flightNumbers[0] }),
+    });
+  }
+  return out;
+}
+
+/** How long before online check-in closes to warn about a missing boarding pass. */
+const NO_PASS_HOURS = 2;
+
+/**
+ * "No boarding pass yet for 6E2008" two hours before online check-in closes
+ * (three before take-off on most Indian airlines), or half an hour before
+ * leaving if that's sooner, when the check-in isn't ticked off and no
+ * boarding pass is saved on this phone. Says when online check-in closes,
+ * so there's still time to do it from the car.
+ */
+export function planBoardingPassWarnings(trip: Trip, now: Date, meId?: string): PlannedReminder[] {
+  // Passes aren't tied to a flight, so a pass saved once a check-in has opened
+  // counts for that check-in: the outbound pass doesn't hide the return's warning.
+  const passTimes = (trip.passes ?? []).map((p) => Date.parse(p.addedAt)).filter((t) => !Number.isNaN(t));
+  const steps = buildTimeline(trip);
+  const done = steps.filter((s) => s.kind === 'checkin' && stepDone(trip, meId, s, steps)).map(stepFlight);
+  const out: PlannedReminder[] = [];
+  for (const c of checkIns(trip)) {
+    if (done.includes(c.flightNumbers[0])) continue;
+    if (passTimes.some((t) => t >= c.at.getTime())) continue;
+    const leave = firstLeave(steps, c);
+    let at = addMinutes(c.closesAt, -NO_PASS_HOURS * 60);
+    if (leave && addMinutes(leave, -30).getTime() < at.getTime()) at = addMinutes(leave, -30);
+    if (at.getTime() <= c.at.getTime() || at.getTime() <= now.getTime() || at.getTime() >= c.closesAt.getTime()) continue;
+    const closes = instantToZoned(c.closesAt, c.closesZone).slice(11, 16);
+    out.push({
+      id: `${trip.id}:checkin:${c.flightNumbers[0]}:nopass`,
+      at,
+      title: `No boarding pass yet for ${listItems(c.flightNumbers)}`,
+      body: `${c.airline} online check-in closes at ${closes}. ${
+        c.url ? 'Tap to check in now: StashCall fills in your PNR.' : `Check in on ${c.airline}'s app or website.`
+      } Already checked in? Add the boarding pass in StashCall or tick it off.`,
       kind: 'checkin',
       critical: false,
       tripId: trip.id,
@@ -409,11 +478,16 @@ export function foldLastCheck(reminders: PlannedReminder[]): PlannedReminder[] {
 export function planAllReminders(data: AppData, now: Date): PlannedReminder[] {
   // Each trip as this person flies it first, so a later flight of their own still counts as to come.
   const trips = data.trips.filter((t) => isGoing(t, data.meId)).map((t) => withTraffic(livePlan(t, data.meId), data.traffic, now));
-  return upcomingTrips(trips, now).flatMap((t) => [
-    ...planPrepReminders(t, data, now),
-    ...planEntryFormReminders(t, data, now),
-    ...planCheckInReminders(t, now, data.meId),
-    ...planCheckInFollowUps(t, now, data.meId),
-    ...planReminders(t, data.items, now, data.owners, data.meId),
-  ]);
+  return upcomingTrips(trips, now).flatMap((t) => {
+    const original = data.trips.find((x) => x.id === t.id);
+    const fellows = original ? fellowsByFlight(original, data.owners, data.meId) : undefined;
+    return [
+      ...planPrepReminders(t, data, now),
+      ...planEntryFormReminders(t, data, now),
+      ...planCheckInReminders(t, now, data.meId, fellows),
+      ...planCheckInFollowUps(t, now, data.meId, fellows),
+      ...planBoardingPassWarnings(t, now, data.meId),
+      ...planReminders(t, data.items, now, data.owners, data.meId),
+    ];
+  });
 }
