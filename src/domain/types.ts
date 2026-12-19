@@ -24,6 +24,12 @@ export type ItemMoment = 'home' | 'checkout' | 'both';
 export interface Owner {
   id: string;
   name: string;
+  /**
+   * Full name as printed on their passport and tickets, e.g. "Bajrang Singh".
+   * Helps match tickets and booking emails to them when `name` is a nickname
+   * like "Dad", and gives check-in their surname.
+   */
+  fullName?: string;
   /** Children don't get their own reminders; an adult's phone covers them. */
   child?: boolean;
   /** When this person's passport runs out, if known. */

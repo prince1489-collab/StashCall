@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { passportName } from '../domain/countries';
+import { goingChoices, namesOf, removeGroup, saveGroup } from '../domain/groups';
+import type { TravelGroup } from '../domain/groups';
 import { addPerson, removePerson, updatePerson } from '../domain/people';
 import { shortDate } from '../domain/prep';
 import type { Person } from '../domain/types';
@@ -30,6 +32,23 @@ export default function People() {
     setOpenId(id);
   };
 
+  const [groupName, setGroupName] = useState('');
+  const [groupIds, setGroupIds] = useState<string[]>([]);
+  const addGroup = async () => {
+    const clean = groupName.trim();
+    if (!clean || groupIds.length === 0) return;
+    await update((d) => saveGroup(d, { id: newId(), name: clean, personIds: groupIds }));
+    setGroupName('');
+    setGroupIds([]);
+  };
+  const dropGroup = (g: TravelGroup) =>
+    Alert.alert(`Remove "${g.name}"?`, 'Trips stay as they are.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => update((d) => removeGroup(d, g.id)) },
+    ]);
+  const choices = goingChoices(data);
+  const startWith = choices.find((c) => c.id === data.newTripGoing)?.id ?? 'everyone';
+
   const remove = (p: Person) =>
     Alert.alert(`Remove ${p.name}?`, 'Their items stay on your list as shared items.', [
       { text: 'Cancel', style: 'cancel' },
@@ -39,7 +58,7 @@ export default function People() {
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.lead}>
-        Add the people you travel with. Each trip asks who is going, and only their items go on the list.
+        Add the people you travel with. Each trip asks who is going, and only their items go on the list. Save groups below to pick them in one tap.
       </Text>
 
       {data.owners.map((p) => {
@@ -47,6 +66,7 @@ export default function People() {
         const me = data.meId === p.id;
         const meta = [
           me ? 'You' : null,
+          p.fullName && p.fullName !== p.name ? p.fullName : null,
           p.child ? 'Child' : null,
           p.passportCountry ? passportName(p.passportCountry) : null,
           p.passportExpires ? `Passport to ${shortDate(p.passportExpires)}` : null,
@@ -67,6 +87,7 @@ export default function People() {
             </Pressable>
             {open ? (
               <View style={styles.details}>
+                <FullNameRow person={p} onSave={(fullName) => update((d) => updatePerson(d, p.id, { fullName }))} />
                 <SwitchRow
                   label="This is me"
                   hint="Reminders on this phone are about your items, plus anyone without the app."
@@ -119,6 +140,73 @@ export default function People() {
         />
       </Section>
       <PrimaryButton label="Add" onPress={add} disabled={!name.trim()} />
+
+      {data.owners.length > 1 ? (
+        <>
+          <Section title="New trips start with">
+            <View style={styles.chips}>
+              {choices.map((c) => {
+                const on = startWith === c.id;
+                return (
+                  <Pressable
+                    key={c.id}
+                    onPress={() => update((d) => ({ ...d, newTripGoing: c.id === 'everyone' ? undefined : c.id }))}
+                    style={[styles.chip, on && styles.chipOn]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
+                  >
+                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{c.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.hint}>
+              {data.meId ? '' : 'Pick "This is me" above to get a Just me choice. '}{"You can still change who's going on each trip."}
+            </Text>
+          </Section>
+
+          <Section title="Travel groups">
+            {(data.groups ?? []).map((g) => (
+              <View key={g.id} style={styles.groupRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.groupName}>{g.name}</Text>
+                  <Text style={styles.meta}>{namesOf(g.personIds, data.owners) || 'Nobody left in this group'}</Text>
+                </View>
+                <Text style={styles.removeText} onPress={() => dropGroup(g)} accessibilityRole="button" accessibilityLabel={`Remove ${g.name}`}>
+                  Remove
+                </Text>
+              </View>
+            ))}
+            <TextInput
+              value={groupName}
+              onChangeText={setGroupName}
+              placeholder={data.groups?.length ? 'Another group, e.g. Whole family' : 'Group name, e.g. Me and Priya'}
+              placeholderTextColor={colors.muted}
+              style={styles.input}
+              returnKeyType="done"
+              accessibilityLabel="Group name"
+            />
+            <View style={[styles.chips, { paddingTop: 0 }]}>
+              {data.owners.map((p) => {
+                const on = groupIds.includes(p.id);
+                return (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => setGroupIds((ids) => (on ? ids.filter((x) => x !== p.id) : [...ids, p.id]))}
+                    style={[styles.chip, on && styles.chipOn]}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: on }}
+                  >
+                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{on ? '✓ ' : ''}{p.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.hint}>{'Groups show as one-tap choices under “Who’s going?” on a new trip.'}</Text>
+          </Section>
+          <PrimaryButton label="Save group" onPress={addGroup} disabled={!groupName.trim() || groupIds.length === 0} />
+        </>
+      ) : null}
       <CountryPicker
         visible={!!passportFor}
         title={passportFor ? `${passportFor.name}'s passport` : 'Passport'}
@@ -131,6 +219,34 @@ export default function People() {
         onClose={() => setPassportFor(null)}
       />
     </ScrollView>
+  );
+}
+
+/** Their full name as on their passport, saved when they finish typing. */
+function FullNameRow({ person, onSave }: { person: Person; onSave: (fullName: string | undefined) => void }) {
+  const [value, setValue] = useState(person.fullName ?? '');
+  const done = () => {
+    const clean = value.trim().replace(/\s+/g, ' ');
+    if (clean !== (person.fullName ?? '')) onSave(clean || undefined);
+  };
+  return (
+    <View style={styles.fullName}>
+      <Text style={styles.fullNameLabel}>Full name, as on passport</Text>
+      <TextInput
+        value={value}
+        onChangeText={setValue}
+        onEndEditing={done}
+        onBlur={done}
+        placeholder={person.name.includes(' ') ? person.name : `e.g. ${person.name} Sharma`}
+        placeholderTextColor={colors.muted}
+        style={styles.fullNameInput}
+        autoCapitalize="words"
+        autoCorrect={false}
+        returnKeyType="done"
+        accessibilityLabel={`${person.name}'s full name`}
+      />
+      <Text style={styles.meta}>Helps StashCall spot whose ticket is whose, and fills in the surname for check-in.</Text>
+    </View>
   );
 }
 
@@ -147,4 +263,16 @@ const styles = StyleSheet.create({
   details: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   link: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingHorizontal: space.l, paddingVertical: space.m },
   input: { fontSize: 16, color: colors.text, padding: space.l },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, padding: space.l },
+  chip: { borderRadius: 999, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, paddingVertical: 8 },
+  chipOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  chipText: { fontSize: 15, color: colors.text },
+  chipTextOn: { color: '#fff', fontWeight: '600' },
+  hint: { fontSize: 13, color: colors.muted, paddingHorizontal: space.l, paddingBottom: space.m },
+  groupRow: { flexDirection: 'row', alignItems: 'center', gap: space.m, padding: space.l, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  groupName: { fontSize: 16, fontFamily: fonts.bold, color: colors.text },
+  removeText: { fontSize: 15, color: colors.danger, fontWeight: '600' },
+  fullName: { paddingHorizontal: space.l, paddingVertical: space.m, gap: 4 },
+  fullNameLabel: { fontSize: 15, color: colors.text, fontWeight: '600' },
+  fullNameInput: { fontSize: 16, color: colors.text, paddingVertical: 6, borderBottomWidth: 1, borderColor: colors.border },
 });
