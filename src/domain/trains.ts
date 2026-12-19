@@ -69,9 +69,10 @@ function labelled(text: string, label: RegExp, today: Date): { time?: string; da
   const m = label.exec(text);
   if (!m) return undefined;
   const rest = text.slice(m.index + m[0].length, m.index + m[0].length + 40).split('\n')[0];
-  const time = findTimes(rest)[0];
-  if (!time) return undefined;
+  // "06.12.2026 17:00": the start of a dotted date looks like the time 06:12.
   const dates = findDates(rest);
+  const time = findTimes(rest).find((t) => !dates.some((d) => t.index < d.end && t.end > d.index));
+  if (!time) return undefined;
   const date = dates.find((d) => !(time.index < d.end && time.end > d.index));
   return { time: time.value, day: date ? dayString(date.value, today) : undefined };
 }

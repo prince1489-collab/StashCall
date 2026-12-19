@@ -36,6 +36,13 @@ describe('reading IRCTC tickets', () => {
     });
   });
 
+  it('reads times next to dotted dates', () => {
+    const dotted = ERS.replace('17:00 06-Dec-2026', '06.12.2026 17:00').replace('08:32 07-Dec-2026', '07.12.2026 08:32');
+    const t = parseTrainText(dotted, today);
+    expect(t.departure).toBe('2026-12-06T17:00');
+    expect(t.arrives).toBe('2026-12-07T08:32');
+  });
+
   it('reads the booking SMS', () => {
     expect(parseTrainText(SMS, today)).toMatchObject({
       pnr: '2345678902',
