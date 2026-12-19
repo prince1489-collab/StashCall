@@ -50,4 +50,10 @@ describe('the Live line', () => {
     );
     expect(line?.text).toContain('(estimate)');
   });
+
+  it('keeps warning past the planned time while take-off is unconfirmed', () => {
+    const old = { at: '2026-12-06T07:29:00Z', known: true, updatedAt: '2026-12-06T05:00:00Z', basis: 'timetable' as const };
+    expect(liveLine({ departure: 'x', liveChecked: old }, departs, new Date('2026-12-06T07:30:00Z'), clock)?.stale).toBe(true);
+    expect(liveLine({ departure: 'x', liveStatus: 'Departed', liveChecked: old }, departs, new Date('2026-12-06T07:30:00Z'), clock)?.stale).toBe(false);
+  });
 });

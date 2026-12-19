@@ -201,8 +201,10 @@ export function liveLine(
   const basis = c.basis && (x.late || c.basis === 'estimate' || c.basis === 'actual') ? ` (${BASIS_WORD[c.basis]})` : '';
   const ageMin = c.updatedAt ? (now.getTime() - Date.parse(c.updatedAt)) / 60000 : undefined;
   const fresh = c.updatedAt && ageMin !== undefined && ageMin >= 0 ? ` · info from ${clock(c.updatedAt)}` : '';
-  // Near take-off (3 h before until it has left), old information may be behind.
-  const near = departs ? departs.getTime() - now.getTime() < 3 * 3600_000 && now.getTime() - departs.getTime() < 30 * 60_000 : false;
+  // Near take-off (from 3 h before until it's known to have left), old
+  // information may be behind. Past the planned time with no word that it
+  // left, it's least sure of all; after 6 h it stops warning.
+  const near = departs ? departs.getTime() - now.getTime() < 3 * 3600_000 && now.getTime() - departs.getTime() < 6 * 3600_000 : false;
   const settled = /landed|cancelled|diverted|departed/i.test(x.liveStatus ?? '') || c.basis === 'actual';
   const stale = near && !settled && (c.timetableOnly || (ageMin !== undefined && ageMin > STALE_MINUTES));
   const tail = stale ? (c.timetableOnly ? ' · timetable only, check the airline app' : ' · may be behind, check the airline app') : '';
