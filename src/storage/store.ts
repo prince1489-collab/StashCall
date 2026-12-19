@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { CheckInDetails } from '../domain/bookingRef';
 import type { EntryRule } from '../domain/entryRules';
+import type { TravelGroup } from '../domain/groups';
 import type { Place } from '../domain/places';
 import type { TrafficCheck } from '../domain/traffic';
 import type { InsuranceCover, Item, LocalDate, Owner, Ticket, Trip } from '../domain/types';
@@ -43,6 +44,10 @@ export interface AppData {
   setupHidden?: boolean;
   /** Live drive times to the airport, by "tripId:out" or "tripId:home". On this phone only. */
   traffic?: Record<string, TrafficCheck>;
+  /** Saved travel groups for picking who's going in one tap. On this phone only. */
+  groups?: TravelGroup[];
+  /** Who a new trip starts with: "me", "everyone" or a group id. Unset means everyone. On this phone only. */
+  newTripGoing?: string;
 }
 
 const KEY = 'stashcall:data';

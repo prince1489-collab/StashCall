@@ -176,6 +176,29 @@ export function TimeRow(props: { label: string; hint?: string; value: LocalTime;
   );
 }
 
+/**
+ * Settings most people never change, folded into one row that says what
+ * they are: "1 h to the airport · there 2 h early". Change opens them.
+ */
+export function FoldedRows({ label, summary, children }: { label: string; summary: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (open) {
+    return (
+      <>
+        {children}
+        <Pressable onPress={() => setOpen(false)} style={styles.foldDone} accessibilityRole="button" accessibilityState={{ expanded: true }}>
+          <Text style={styles.link}>Done</Text>
+        </Pressable>
+      </>
+    );
+  }
+  return (
+    <Row label={label} hint={summary}>
+      <PillButton label="Change" onPress={() => setOpen(true)} />
+    </Row>
+  );
+}
+
 export function PillButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={styles.pill} accessibilityRole="button">
@@ -322,6 +345,7 @@ export const styles = StyleSheet.create({
   },
   modalTitle: { fontSize: 17, fontWeight: '600', color: colors.text },
   link: { fontSize: 16, color: colors.accent, fontWeight: '600' },
+  foldDone: { paddingHorizontal: space.l, paddingVertical: space.m, alignItems: 'flex-end', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   zoneItem: { paddingHorizontal: space.l, paddingVertical: space.m, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   primary: { backgroundColor: colors.accent, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
   primaryText: { color: '#fff', fontSize: 17, fontWeight: '600' },

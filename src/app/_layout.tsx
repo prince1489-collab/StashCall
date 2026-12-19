@@ -65,6 +65,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings" options={{ title: 'Settings' }} />
                 <Stack.Screen name="people" options={{ title: 'People' }} />
                 <Stack.Screen name="household" options={{ title: 'Family sharing' }} />
+                <Stack.Screen name="backup" options={{ title: 'Backup and new phone' }} />
                 <Stack.Screen name="inbox" options={{ title: 'Booking emails' }} />
                 <Stack.Screen name="driver-message" options={{ title: 'Driver message' }} />
                 <Stack.Screen name="place" options={{ title: 'Pin on the map' }} />

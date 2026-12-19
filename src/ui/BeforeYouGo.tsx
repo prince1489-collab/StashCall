@@ -239,6 +239,8 @@ function describe(t: PrepTask, data: AppData, act: {
 export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }) {
   const { data, update } = useAppData();
   const [picking, setPicking] = useState<Picking | null>(null);
+  // Done items fold to their title and one line; "Details" opens the rest.
+  const [opened, setOpened] = useState<string[]>([]);
   const tasks = prepTasks(trip, data);
   const open = tasks.filter((t) => t.status === 'todo');
   if (compact && open.length === 0) return null;
@@ -295,6 +297,9 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
         }
         const v = describe(t, data, act);
         const done = t.status !== 'todo';
+        const docPhotos = v.docs ? docsFor(data, trip, v.docs) : [];
+        const folded = done && !opened.includes(t.kind);
+        const hasMore = v.choices.length > 0 || !!v.docs || (t.kind === 'visa' && !!t.entry && t.status !== 'notNeeded');
         return (
           <View key={t.kind} style={styles.task}>
             <Pressable
@@ -312,23 +317,34 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
                 <Text style={styles.hint}>{v.hint.trim()}</Text>
               </View>
             </Pressable>
-            {v.choices.length > 0 && (!compact || !done) ? (
+            {!compact && done && hasMore ? (
+              <Text
+                style={styles.details}
+                onPress={() => setOpened((o) => (o.includes(t.kind) ? o.filter((k) => k !== t.kind) : [...o, t.kind]))}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !folded }}
+              >
+                {folded ? 'Details ›' : 'Hide details'}
+              </Text>
+            ) : null}
+            {v.choices.length > 0 && !folded ? (
               <View style={styles.choices}>
                 {v.choices.map((c) => (
                   <ChoiceButton key={c.label} {...c} />
                 ))}
               </View>
             ) : null}
-            {t.kind === 'visa' && t.entry && t.status !== 'notNeeded' && (!compact || !done) ? (
+            {t.kind === 'visa' && t.entry && t.status !== 'notNeeded' && !folded ? (
               <View style={styles.docs}>
                 <EntryInfo entry={t.entry} compact={compact} onAskAI={sb ? askAI : undefined} />
               </View>
             ) : null}
-            {v.docs && !compact ? (
+            {/* Photos already added stay in view; an empty "+ Photo" waits behind Details. */}
+            {v.docs && !compact && (!folded || docPhotos.length > 0) ? (
               <View style={styles.docs}>
                 <DocPhotos
                   label={v.docs === 'visa' ? 'visa' : 'insurance policy'}
-                  photos={docsFor(data, trip, v.docs)}
+                  photos={docPhotos}
                   onAdd={(doc) => update((d) => addDoc(d, trip.id, v.docs!, doc))}
                   onRemove={(doc) => update((d) => removeDoc(d, doc.id))}
                 />
@@ -389,4 +405,5 @@ const styles = StyleSheet.create({
   choice: { paddingHorizontal: space.m, paddingVertical: space.s, borderRadius: 8, backgroundColor: colors.accentSoft },
   choiceText: { fontSize: 14, color: colors.accent, fontWeight: '600' },
   docs: { marginLeft: 38 },
+  details: { fontSize: 14, color: colors.accent, fontWeight: '600', marginLeft: 38 },
 });

@@ -2,7 +2,7 @@ import { AIRPORTS } from './airports';
 import { travellers, tripFor } from './people';
 import { mapStopFlights } from './stops';
 import { addMinutes, instantToZoned, timeLabel, zonedToInstant } from './time';
-import type { Connection, FlightLeg, FlightLive, Person, Trip } from './types';
+import type { Connection, FlightLeg, FlightLive, LiveChecked, Person, Trip } from './types';
 
 /**
  * Live flight status: which of a trip's flights to check and when, how a
@@ -161,6 +161,56 @@ const NOTICEABLE = 5;
 /** A delayed flight can be brought forward again, so home steps keep this much spare. */
 const SPARE = 15;
 
+/** When it was checked and how far to trust it, for the Live line. */
+function checkedOf(l: FlightLive, late: number): LiveChecked {
+  const out: LiveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
+  if (l.updatedAt) out.updatedAt = l.updatedAt;
+  // A delay shown from a guess says so; otherwise the departure time's own source.
+  const basis = late < NOTICEABLE && (l.status === 'scheduled' || l.status === 'delayed') && likelyLate(l) >= 10 ? 'estimate' : l.departsBasis;
+  if (basis) out.basis = basis;
+  if (l.liveFeed === false) out.timetableOnly = true;
+  return out;
+}
+
+const BASIS_WORD: Record<NonNullable<LiveChecked['basis']>, string> = {
+  actual: 'actual time',
+  airline: "airline's new time",
+  estimate: 'estimate',
+  timetable: 'timetable',
+};
+
+/** Info older than this, near take-off, may be behind the airline. */
+const STALE_MINUTES = 45;
+
+/**
+ * The Live line under a flight, honest about what it rests on: the status,
+ * where the time came from, how old the service's information is, and a
+ * warning when it may be behind. `clock` formats an instant for this phone.
+ */
+export function liveLine(
+  x: { late?: number; liveStatus?: string; liveChecked?: LiveChecked; departure: string },
+  departs: Date | undefined,
+  now: Date,
+  clock: (iso: string) => string,
+): { text: string; stale: boolean } | undefined {
+  const c = x.liveChecked;
+  if (!c) return undefined;
+  if (!c.known) return { text: `Live: no news yet · checked ${clock(c.at)}`, stale: false };
+  const status = [x.liveStatus, x.late ? `${x.late} min late` : undefined].filter(Boolean).join(', ') || 'on time';
+  // The source matters when it says something about timing.
+  const basis = c.basis && (x.late || c.basis === 'estimate' || c.basis === 'actual') ? ` (${BASIS_WORD[c.basis]})` : '';
+  const ageMin = c.updatedAt ? (now.getTime() - Date.parse(c.updatedAt)) / 60000 : undefined;
+  const fresh = c.updatedAt && ageMin !== undefined && ageMin >= 0 ? ` · info from ${clock(c.updatedAt)}` : '';
+  // Near take-off (from 3 h before until it's known to have left), old
+  // information may be behind. Past the planned time with no word that it
+  // left, it's least sure of all; after 6 h it stops warning.
+  const near = departs ? departs.getTime() - now.getTime() < 3 * 3600_000 && now.getTime() - departs.getTime() < 6 * 3600_000 : false;
+  const settled = /landed|cancelled|diverted|departed/i.test(x.liveStatus ?? '') || c.basis === 'actual';
+  const stale = near && !settled && (c.timetableOnly || (ageMin !== undefined && ageMin > STALE_MINUTES));
+  const tail = stale ? (c.timetableOnly ? ' · timetable only, check the airline app' : ' · may be behind, check the airline app') : '';
+  return { text: `Live: ${status}${basis}${fresh} · checked ${clock(c.at)}${tail}`, stale };
+}
+
 function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
   const conns = f.connections ?? [];
   const destZone = zoneOf(f.destination, f.timeZone);
@@ -183,7 +233,7 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
       if (l.terminal) out.terminal = l.terminal;
       if (conns.length === 0 && l.arrivalTerminal) out.arrivalTerminal = l.arrivalTerminal;
       out.liveStatus = statusWord(l, late);
-      out.liveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
+      out.liveChecked = checkedOf(l, late);
     }
   }
   if (conns.length > 0) {
@@ -207,7 +257,7 @@ function liveLeg(f: FlightLeg, live: Record<string, FlightLive>): FlightLeg {
       if (l.terminal) next.terminal = l.terminal;
       if (last && l.arrivalTerminal) out.arrivalTerminal = l.arrivalTerminal;
       next.liveStatus = statusWord(l, late);
-      next.liveChecked = { at: l.checkedAt, known: l.status !== 'unknown' };
+      next.liveChecked = checkedOf(l, late);
       return next;
     });
   }

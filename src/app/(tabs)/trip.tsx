@@ -1,8 +1,9 @@
 import { Link, router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
-import { livePlan } from '../../domain/live';
+import { liveLine, livePlan } from '../../domain/live';
+import { zonedToInstant } from '../../domain/time';
 import { isGoing, travellers, tripFor } from '../../domain/people';
 import { withTraffic } from '../../domain/traffic';
 import { tripChecklistText } from '../../domain/shareText';
@@ -187,18 +188,19 @@ function TripDetail({ trip }: { trip: Trip }) {
       <Text style={styles.note}>
         {[days, goingNames(trip, data.owners)].filter(Boolean).join(' · ')}
       </Text>
+      {/* Quiet text links, so the plan below gets the attention. */}
       <View style={styles.actions}>
         <Link href="/trip/edit" style={styles.action} accessibilityRole="button">
           Edit trip
         </Link>
+        <Text style={styles.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share checklist">
+          Share
+        </Text>
         {data.trips.length > 1 ? null : (
           <Link href={{ pathname: '/trip/edit', params: { new: '1' } }} style={styles.action} accessibilityRole="button">
             New trip
           </Link>
         )}
-        <Text style={styles.action} onPress={share} accessibilityRole="button">
-          Share checklist
-        </Text>
       </View>
       <SharedWith trip={trip} />
       <FamilyStatus trip={trip} now={now} />
@@ -269,9 +271,6 @@ function TripDetail({ trip }: { trip: Trip }) {
       {isMe ? <BoardingPasses trip={mine} /> : null}
       <Tickets trip={mine} />
       <BeforeYouGo trip={mine} />
-      <Text style={styles.footnote}>
-        Estimates are worked out from your flight or checkout time. Tap Edit to change any assumption.
-      </Text>
     </ScrollView>
   );
 }
@@ -397,7 +396,8 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
           <Text style={[styles.legTime, lead && styles.onNavy]}>{x.departure.slice(11)}</Text>
           <Text style={[styles.legText, lead && styles.onNavy]}>
             {[
-              x.from && x.to ? `${x.from} → ${x.to}` : (x.from ?? x.to),
+              // One flight: the route is already the heading above.
+              flights.length > 1 ? (x.from && x.to ? `${x.from} → ${x.to}` : (x.from ?? x.to)) : undefined,
               x.flightNumber,
               x.terminal && `from ${x.terminal}`,
               // Said once, on the Live line, when there is one.
@@ -407,11 +407,7 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
               .filter(Boolean)
               .join(' · ') || 'Flight'}
             {i > 0 && x.departure.slice(0, 10) !== flights[0].departure.slice(0, 10) ? ` · ${formatLocalDate(x.departure)}` : ''}
-            {x.liveChecked ? (
-              <Text style={[styles.liveLine, lead && styles.onNavyMuted]}>
-                {'\n'}Live: {x.liveChecked.known ? ([x.liveStatus, x.late ? `${x.late} min late` : undefined].filter(Boolean).join(', ') || 'on time') : 'no news yet'} · checked {clock(x.liveChecked.at)}
-              </Text>
-            ) : null}
+            {x.liveChecked ? <LiveLine x={x} lead={lead} /> : null}
           </Text>
         </View>
       ))}
@@ -419,6 +415,41 @@ function Journey({ label, f, lead, children }: { label: string; f: NonNullable<T
     </View>
   );
 }
+
+/**
+ * "Live: 20 min late (airline's new time) · info from 21:05 · checked 21:12",
+ * in amber with a nudge to the airline's app when it may be behind. Tap for
+ * where it comes from.
+ */
+function LiveLine({ x, lead }: { x: ReturnType<typeof journeyFlights>[number]; lead?: boolean }) {
+  let departs: Date | undefined;
+  try {
+    departs = x.timeZone ? zonedToInstant(x.departure, x.timeZone) : undefined;
+  } catch {
+    departs = undefined;
+  }
+  const line = liveLine(x, departs, new Date(), clock);
+  if (!line) return null;
+  return (
+    <Text
+      style={[styles.liveLine, lead && styles.onNavyMuted, line.stale && (lead ? styles.liveStaleOnNavy : styles.liveStale)]}
+      onPress={explainLive}
+      accessibilityRole="button"
+      accessibilityHint="Where live flight info comes from"
+    >
+      {'\n'}
+      {line.text}
+    </Text>
+  );
+}
+
+const explainLive = () =>
+  Alert.alert(
+    'Where live info comes from',
+    "Flight times come from AeroDataBox, a flight-data service, and StashCall checks it every few minutes near your flight.\n\n" +
+      "\"Airline's new time\" is a time the airline has announced. \"Estimate\" is the service's own guess, so StashCall tells you about it but doesn't move your plan. \"Info from\" is when the service last heard anything about the flight.\n\n" +
+      "Indian airlines often update late. If this disagrees with the airline's app, SMS or the airport screens, trust those.",
+  );
 
 /** "21:05", in this phone's own time. */
 function clock(iso: string): string {
@@ -485,6 +516,8 @@ const styles = StyleSheet.create({
   leg: { flexDirection: 'row', gap: space.m, alignItems: 'baseline' },
   legTime: { width: 48, fontSize: 15, fontFamily: fonts.bold, color: colors.text, fontVariant: ['tabular-nums'] },
   legText: { flex: 1, fontSize: 14, color: colors.text },
+  liveStale: { color: colors.warn, fontWeight: '600' },
+  liveStaleOnNavy: { color: colors.amber, fontWeight: '600' },
   liveLine: { fontSize: 12, color: colors.muted },
   onNavy: { color: '#fff' },
   onNavyMuted: { color: colors.onAccentMuted },
@@ -499,23 +532,13 @@ const styles = StyleSheet.create({
   container: { padding: space.l, paddingBottom: 48 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 28, lineHeight: 34, fontFamily: fonts.display, color: colors.text },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, marginTop: space.m },
-  action: {
-    fontSize: 14,
-    fontFamily: fonts.bold,
-    color: colors.accent,
-    backgroundColor: colors.accentSoft,
-    borderRadius: 16,
-    overflow: 'hidden',
-    paddingHorizontal: space.m,
-    paddingVertical: 7,
-  },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.l, marginTop: space.s },
+  action: { fontSize: 15, fontFamily: fonts.bold, color: colors.accent, paddingVertical: space.xs },
   stay: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: space.l, marginTop: space.m },
   stayLabel: { fontSize: 12, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.muted },
   stayName: { fontSize: 16, fontFamily: fonts.bold, color: colors.text, marginTop: 2 },
   stayAdd: { fontSize: 15, fontFamily: undefined, fontWeight: '600', color: colors.accent },
   editFlights: { fontSize: 14, color: colors.accent, fontWeight: '600', marginTop: space.s },
-  footnote: { fontSize: 13, color: colors.muted, marginTop: space.l, textAlign: 'center' },
   edit: { fontSize: 16, color: colors.accent, fontWeight: '600', padding: space.s },
   share: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.m },
   note: { fontSize: 14, color: colors.muted, marginTop: space.xs },

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView as RNWebView } from 'react-native-webview';
 import type { WebViewMessageEvent, WebViewProps } from 'react-native-webview';
 
-import { fillScript, findBookingRefs, keepRefs, pnrFor, surnameOn, withTypedPnr } from '../domain/bookingRef';
+import { fillScript, findBookingRefs, keepRefs, pnrFor, surnameFrom, surnameOn, withTypedPnr } from '../domain/bookingRef';
 import type { BookingRef } from '../domain/bookingRef';
 import { checkIns } from '../domain/checkin';
 import { namedOn } from '../domain/journeys';
@@ -46,10 +46,12 @@ export default function CheckInScreen() {
   const known = c ? pnrFor(refs, c.flightNumbers, data.meId) : undefined;
 
   const [pnr, setPnr] = useState(known ?? '');
-  const [lastName, setLastName] = useState(data.checkIn?.lastName ?? '');
+  // Their surname from the full name in People, if one was given.
+  const fullSurname = surnameFrom(data.owners.find((o) => o.id === data.meId)?.fullName);
+  const [lastName, setLastName] = useState(data.checkIn?.lastName ?? fullSurname ?? '');
   const [reading, setReading] = useState(false);
   // Everything known already: straight to the airline's page.
-  const [open, setOpen] = useState(!!(known && data.checkIn?.lastName && c?.url));
+  const [open, setOpen] = useState(!!(known && (data.checkIn?.lastName || fullSurname) && c?.url));
   const [filled, setFilled] = useState<string[]>([]);
   const web = useRef<WebHandle>(null);
   const started = useRef(false);
@@ -57,7 +59,7 @@ export default function CheckInScreen() {
   // No PNR or surname kept yet: look on the trip's tickets and this phone's
   // boarding passes, read on the phone.
   useEffect(() => {
-    if (!trip || !c || (known && data.checkIn?.lastName) || started.current) return;
+    if (!trip || !c || (known && (data.checkIn?.lastName || fullSurname)) || started.current) return;
     started.current = true;
     const shots = [...(trip.tickets ?? []), ...(trip.passes ?? [])].filter((t) => t.uri);
     if (shots.length === 0) return;
@@ -73,7 +75,7 @@ export default function CheckInScreen() {
         const named = namedOn(text, people);
         const person = named.length === 1 ? named[0].id : undefined;
         found.push(...findBookingRefs(text).map((r) => (person ? { ...r, person } : r)));
-        surname ??= surnameOn(text, me?.name);
+        surname ??= surnameOn(text, me?.fullName || me?.name);
       }
       if (found.length > 0) await update((d) => keepRefs(d, trip.id, found));
       const p = pnrFor(found, c.flightNumbers, data.meId);
@@ -82,7 +84,7 @@ export default function CheckInScreen() {
     })()
       .catch(() => {})
       .finally(() => setReading(false));
-  }, [trip, c, known, update, data.owners, data.meId, data.checkIn?.lastName]);
+  }, [trip, c, known, update, data.owners, data.meId, data.checkIn?.lastName, fullSurname]);
 
   if (!trip || !c) {
     return (

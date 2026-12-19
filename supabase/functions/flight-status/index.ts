@@ -47,6 +47,25 @@ function departure(end: Record<string, unknown> | undefined): string | undefined
   return utc(end.runwayTime) ?? utc(end.revisedTime) ?? utc(end.scheduledTime);
 }
 
+/** Where the time we plan by came from: the runway, the airline, a live estimate, or the timetable. */
+function basisOf(end: Record<string, unknown> | undefined, chosen: string | undefined): string | undefined {
+  if (!end || !chosen) return undefined;
+  if (utc(end.runwayTime) === chosen) return 'actual';
+  if (utc(end.revisedTime) === chosen) return 'airline';
+  if (utc(end.predictedTime) === chosen) return 'estimate';
+  if (utc(end.scheduledTime) === chosen) return 'timetable';
+  return undefined;
+}
+
+/** "2026-12-06 04:12Z" (AeroDataBox's lastUpdatedUtc) -> ISO instant. */
+function updated(t: unknown): string | undefined {
+  if (typeof t !== 'string') return undefined;
+  const d = new Date(t.replace(' ', 'T'));
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+const hasLive = (end: Record<string, unknown> | undefined) => Array.isArray(end?.quality) && (end.quality as unknown[]).includes('Live');
+
 /** "2026-12-06 08:00+05:30" -> "2026-12-06T08:00", the airport's own clock. */
 function local(t: unknown): string | undefined {
   const s = (t as { local?: string } | undefined)?.local;
@@ -145,6 +164,13 @@ export function pick(f: Record<string, any>) {
     terminal: terminal(f.departure?.terminal),
     gate: typeof f.departure?.gate === 'string' ? f.departure.gate : undefined,
     arrivalTerminal: terminal(f.arrival?.terminal),
+    // How far to trust it: where each time came from, when the service last
+    // heard anything about this flight, and whether it has live tracking.
+    source: 'AeroDataBox',
+    departsBasis: basisOf(f.departure, departs),
+    landsBasis: basisOf(f.arrival, lands),
+    updatedAt: updated(f.lastUpdatedUtc),
+    liveFeed: hasLive(f.departure) || hasLive(f.arrival),
     // For filling in a trip from just a flight number and date.
     from: airport(f.departure?.airport),
     to: airport(f.arrival?.airport),

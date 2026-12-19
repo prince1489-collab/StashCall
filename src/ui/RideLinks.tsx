@@ -49,10 +49,10 @@ export function RideLinks({
         {ride.time ? <Text style={[styles.time, dark && styles.onNavyMuted]}>{fromAirport ? `Pickup ${ride.time}` : `Leave ${ride.time}`}{note ? ` · ${note}` : ''}</Text> : null}
       </View>
       <Pressable style={[styles.button, dark && styles.buttonDark]} onPress={() => open(whatsappUrl(text))} accessibilityRole="link" accessibilityLabel={`${label}: message a driver on WhatsApp`}>
-        <Text style={[styles.buttonText, dark && styles.onNavy]}>WhatsApp</Text>
+        <Text style={[styles.buttonText, dark && styles.buttonTextDark]}>WhatsApp</Text>
       </Pressable>
       <Pressable style={[styles.button, dark && styles.buttonDark]} onPress={() => open(uberUrl(dropoff, pin, pickup))} accessibilityRole="link" accessibilityLabel={`${label}: open Uber`}>
-        <Text style={[styles.buttonText, dark && styles.onNavy]}>Uber</Text>
+        <Text style={[styles.buttonText, dark && styles.buttonTextDark]}>Uber</Text>
       </Pressable>
     </View>
   );
@@ -63,9 +63,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.s,
-    paddingTop: space.m,
-    marginTop: space.s,
+    gap: space.xs,
+    paddingTop: space.s,
+    marginTop: space.xs,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   },
@@ -73,16 +73,11 @@ const styles = StyleSheet.create({
   what: { flex: 1 },
   label: { fontSize: 14, fontWeight: '600', color: colors.text },
   time: { fontSize: 13, color: colors.muted, marginTop: 1, fontVariant: ['tabular-nums'] },
-  button: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: 16,
-    paddingHorizontal: space.m,
-    paddingVertical: 7,
-    minWidth: 64,
-    alignItems: 'center',
-  },
-  buttonDark: { backgroundColor: 'rgba(255,255,255,0.14)' },
+  // Text buttons, not pills: two rides with two pills each made the card busy.
+  button: { paddingHorizontal: space.s, paddingVertical: space.s, alignItems: 'center' },
+  buttonDark: {},
   buttonText: { fontSize: 14, fontFamily: fonts.bold, color: colors.accent },
+  buttonTextDark: { color: colors.amber },
   onNavy: { color: '#fff' },
   onNavyMuted: { color: colors.onAccentMuted },
   hint: { fontSize: 13, color: colors.muted, marginTop: space.m },
@@ -110,10 +105,10 @@ function TellPickup({ f, bookedLands, dark }: { f: FlightLeg; bookedLands?: stri
         </Text>
       </View>
       <Pressable style={[styles.button, dark && styles.buttonDark]} onPress={() => open(whatsappUrl(text))} accessibilityRole="link" accessibilityLabel="Send your pickup time on WhatsApp">
-        <Text style={[styles.buttonText, dark && styles.onNavy]}>WhatsApp</Text>
+        <Text style={[styles.buttonText, dark && styles.buttonTextDark]}>WhatsApp</Text>
       </Pressable>
       <Pressable style={[styles.button, dark && styles.buttonDark]} onPress={() => open(smsUrl(text, Platform.OS === 'ios'))} accessibilityRole="link" accessibilityLabel="Send your pickup time as a text">
-        <Text style={[styles.buttonText, dark && styles.onNavy]}>Text</Text>
+        <Text style={[styles.buttonText, dark && styles.buttonTextDark]}>Text</Text>
       </Pressable>
     </View>
   );

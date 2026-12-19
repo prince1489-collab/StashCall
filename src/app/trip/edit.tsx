@@ -15,6 +15,8 @@ import { journeyFlights, namedOn, sortJourneys } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
 import { countryName } from '../../domain/countries';
 import { CountryPicker } from '../../ui/CountryPicker';
+import { WhoGoing } from '../../ui/WhoGoing';
+import { newTripGoing } from '../../domain/groups';
 import type { FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
 import { blankStop, checkoutStop, stopName, withReadStops } from '../../domain/stops';
 import { deletePhoto, pickTickets } from '../../storage/photos';
@@ -29,6 +31,7 @@ import { useReminders } from '../../reminders/Reminders';
 import { useAppData } from '../../state/AppData';
 import {
   DateTimeRow,
+  FoldedRows,
   MinutesStepper,
   Row,
   PillButton,
@@ -39,6 +42,7 @@ import {
   ZoneRow,
   deviceZone,
   formatLocalDate,
+  formatMinutes,
   styles as formStyles,
   zoneLabel,
 } from '../../ui/Form';
@@ -141,14 +145,19 @@ export default function EditTrip() {
 
   // Ticket screenshots added on this screen. They're deleted again if the
   // trip isn't saved, so a cancelled form leaves nothing behind.
-  // Who is going: everyone unless the trip says otherwise.
-  const [going, setGoing] = useState<string[]>(existing?.travellerIds ?? data.owners.map((p) => p.id));
+  // Who is going: everyone unless the trip says otherwise. A new trip starts
+  // with the choice set in People (Just me, a group), or everyone.
+  const [going, setGoing] = useState<string[]>(() =>
+    existing ? (existing.travellerIds ?? data.owners.map((p) => p.id)) : newTripGoing(data),
+  );
   const [added, setAdded] = useState<Ticket[]>([]);
   const [reading, setReading] = useState(false);
   const [readNote, setReadNote] = useState<string | null>(null);
   // What the text reader saw, so testers can show us when a read goes wrong.
   const [readText, setReadText] = useState<string | null>(null);
   const [showText, setShowText] = useState(false);
+  // An existing trip's plan is on the Trip tab already; here it waits behind a tap.
+  const [showPlan, setShowPlan] = useState(!existing);
   const saved = useRef(false);
   // Which legs came from a screenshot, so picking a different person keeps them.
   const fromTicket = useRef({ flight: false, returnFlight: false });
@@ -657,7 +666,9 @@ export default function EditTrip() {
         )}
         <Text style={styles.fillHint}>
           {readNote ??
-            'Add your bookings one at a time or all at once. StashCall reads them on your phone, works out the way there and the way home, connections included, and keeps them with the trip for everyone on it.'}
+            (existing
+              ? 'Another booking for this trip? StashCall reads it on your phone.'
+              : 'One booking or all of them. StashCall reads them on your phone and plans the way there and back.')}
         </Text>
         {namedPerson && namedPerson.id !== personId ? (
           <Text
@@ -707,22 +718,7 @@ export default function EditTrip() {
 
       {data.owners.length > 0 ? (
         <Section title="Who's going?">
-          <View style={styles.people}>
-            {data.owners.map((p) => {
-              const on = going.includes(p.id);
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => setGoing((g) => (on ? g.filter((x) => x !== p.id) : [...g, p.id]))}
-                  style={[styles.person, on && styles.personOn]}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                >
-                  <Text style={[styles.personText, on && styles.personTextOn]}>{on ? '✓ ' : ''}{p.name}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <WhoGoing going={going} onChange={setGoing} />
         </Section>
       ) : null}
 
@@ -781,32 +777,34 @@ export default function EditTrip() {
                 onRemove={(code) => setEntryCountries((cs) => cs.filter((c) => c !== code))}
               />
             ) : null}
-            <MinutesStepper
-              label="Home to airport"
-              value={flight.travelMinutes}
-              onChange={(travelMinutes) => setF({ travelMinutes })}
-              min={15}
-            />
-            <MinutesStepper
-              label="At the airport early"
-              hint="Before departure"
-              value={flight.bufferMinutes}
-              onChange={(bufferMinutes) => setF({ bufferMinutes })}
-              min={30}
-            />
-            <MinutesStepper
-              label="Getting ready"
-              hint="Wake-up to leaving home"
-              value={flight.getReadyMinutes}
-              onChange={(getReadyMinutes) => setF({ getReadyMinutes })}
-              min={15}
-            />
-            <TimeRow
-              label="Packing reminder"
-              hint="The evening before"
-              value={flight.packTime}
-              onChange={(packTime) => setF({ packTime })}
-            />
+            <FoldedRows label="Timings" summary={timingSummary(flight, true)}>
+              <MinutesStepper
+                label="Home to airport"
+                value={flight.travelMinutes}
+                onChange={(travelMinutes) => setF({ travelMinutes })}
+                min={15}
+              />
+              <MinutesStepper
+                label="At the airport early"
+                hint="Before departure"
+                value={flight.bufferMinutes}
+                onChange={(bufferMinutes) => setF({ bufferMinutes })}
+                min={30}
+              />
+              <MinutesStepper
+                label="Getting ready"
+                hint="Wake-up to leaving home"
+                value={flight.getReadyMinutes}
+                onChange={(getReadyMinutes) => setF({ getReadyMinutes })}
+                min={15}
+              />
+              <TimeRow
+                label="Packing reminder"
+                hint="The evening before"
+                value={flight.packTime}
+                onChange={(packTime) => setF({ packTime })}
+              />
+            </FoldedRows>
             <Landing leg={flight} place="hotel" onChange={setF} />
           </>
         ) : null}
@@ -824,19 +822,21 @@ export default function EditTrip() {
             <DateTimeRow label="Checkout" value={checkout.checkout} onChange={(v) => setC({ checkout: v })} />
             <ZoneRow
               label="Hotel time zone"
-              hint="Where the hotel is, not where you are now"
+              hint="Where the hotel is"
               value={checkout.timeZone}
               unset={zoneUnset}
               onChange={(timeZone) => setC({ timeZone, timeZoneConfirmed: true })}
             />
-            <MinutesStepper
-              label="Sweep the room"
-              hint="Before checkout"
-              value={checkout.sweepMinutesBefore}
-              onChange={(sweepMinutesBefore) => setC({ sweepMinutesBefore })}
-              min={15}
-              max={180}
-            />
+            <FoldedRows label="Room sweep" summary={`${formatMinutes(checkout.sweepMinutesBefore)} before checkout`}>
+              <MinutesStepper
+                label="Sweep the room"
+                hint="Before checkout"
+                value={checkout.sweepMinutesBefore}
+                onChange={(sweepMinutesBefore) => setC({ sweepMinutesBefore })}
+                min={15}
+                max={180}
+              />
+            </FoldedRows>
           </>
         ) : null}
       </Section>
@@ -855,7 +855,7 @@ export default function EditTrip() {
       <Text style={styles.addStop} onPress={addStop} accessibilityRole="button">
         + Add a stop
       </Text>
-      <Text style={styles.addStopHint}>Going on somewhere else before home? Each stop gets its own flight and hotel.</Text>
+      <Text style={styles.addStopHint}>Going somewhere else before home?</Text>
 
       <Section title="Flight home">
         <SwitchRow
@@ -876,25 +876,26 @@ export default function EditTrip() {
             <Connections leg={returnFlight} onChange={(connections) => setR({ connections })} />
             <ZoneRow
               label="Flying home from"
-              hint="The time zone of that airport"
               title="Flying home from"
               value={returnFlight.timeZone}
               unset={returnZoneUnset}
               onChange={(timeZone) => setR({ timeZone, timeZoneConfirmed: true })}
             />
-            <MinutesStepper
-              label="Hotel to airport"
-              value={returnFlight.travelMinutes}
-              onChange={(travelMinutes) => setR({ travelMinutes })}
-              min={15}
-            />
-            <MinutesStepper
-              label="At the airport early"
-              hint="Before departure"
-              value={returnFlight.bufferMinutes}
-              onChange={(bufferMinutes) => setR({ bufferMinutes })}
-              min={30}
-            />
+            <FoldedRows label="Timings" summary={timingSummary(returnFlight)}>
+              <MinutesStepper
+                label="Hotel to airport"
+                value={returnFlight.travelMinutes}
+                onChange={(travelMinutes) => setR({ travelMinutes })}
+                min={15}
+              />
+              <MinutesStepper
+                label="At the airport early"
+                hint="Before departure"
+                value={returnFlight.bufferMinutes}
+                onChange={(bufferMinutes) => setR({ bufferMinutes })}
+                min={30}
+              />
+            </FoldedRows>
             <Landing leg={returnFlight} place="home" onChange={setR} />
           </>
         ) : null}
@@ -909,14 +910,21 @@ export default function EditTrip() {
             <Text style={styles.warn}>Your flight home will show once you choose where you fly home from.</Text>
           ) : null}
           {stopsUnset.length > 0 ? <Text style={styles.warn}>Each stop will show once you choose its time zones.</Text> : null}
-          <Timeline
-            steps={preview.filter(
-              (s) =>
-                !(zoneUnset && (s.kind === 'sweep' || s.kind === 'checkout')) &&
-                !(returnZoneUnset && ['returnPack', 'returnWake', 'returnLeaveCheck', 'returnLeave', 'returnAirport', 'returnTakeoff'].includes(s.kind)) &&
-                !(s.stop && stopsUnset.some((x) => x.id === s.stop)),
-            )}
-          />
+          {!showPlan ? (
+            <Text style={styles.addLanding} onPress={() => setShowPlan(true)} accessibilityRole="button">
+              Show the plan with these changes ›
+            </Text>
+          ) : null}
+          {showPlan ? (
+            <Timeline
+              steps={preview.filter(
+                (s) =>
+                  !(zoneUnset && (s.kind === 'sweep' || s.kind === 'checkout')) &&
+                  !(returnZoneUnset && ['returnPack', 'returnWake', 'returnLeaveCheck', 'returnLeave', 'returnAirport', 'returnTakeoff'].includes(s.kind)) &&
+                  !(s.stop && stopsUnset.some((x) => x.id === s.stop)),
+              )}
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -987,20 +995,21 @@ function StopSection({
           <Connections leg={f} onChange={(connections) => setF({ connections })} />
           <ZoneRow
             label="Flying from"
-            hint="The time zone of that airport"
             title="Flying from"
             value={f.timeZone}
             unset={abroad && !f.timeZoneConfirmed}
             onChange={(timeZone) => setF({ timeZone, timeZoneConfirmed: true })}
           />
-          <MinutesStepper label="Hotel to airport" value={f.travelMinutes} onChange={(travelMinutes) => setF({ travelMinutes })} min={15} />
-          <MinutesStepper
-            label="At the airport early"
-            hint="Before departure"
-            value={f.bufferMinutes}
-            onChange={(bufferMinutes) => setF({ bufferMinutes })}
-            min={30}
-          />
+          <FoldedRows label="Timings" summary={timingSummary(f)}>
+            <MinutesStepper label="Hotel to airport" value={f.travelMinutes} onChange={(travelMinutes) => setF({ travelMinutes })} min={15} />
+            <MinutesStepper
+              label="At the airport early"
+              hint="Before departure"
+              value={f.bufferMinutes}
+              onChange={(bufferMinutes) => setF({ bufferMinutes })}
+              min={30}
+            />
+          </FoldedRows>
           <Landing leg={f} place="hotel" onChange={setF} />
         </>
       ) : null}
@@ -1015,19 +1024,21 @@ function StopSection({
           <DateTimeRow label="Checkout" value={c.checkout} onChange={(checkout) => setC({ checkout })} />
           <ZoneRow
             label="Hotel time zone"
-            hint="Where the hotel is, not where you are now"
+            hint="Where the hotel is"
             value={c.timeZone}
             unset={abroad && !c.timeZoneConfirmed}
             onChange={(timeZone) => setC({ timeZone, timeZoneConfirmed: true })}
           />
-          <MinutesStepper
-            label="Sweep the room"
-            hint="Before checkout"
-            value={c.sweepMinutesBefore}
-            onChange={(sweepMinutesBefore) => setC({ sweepMinutesBefore })}
-            min={15}
-            max={180}
-          />
+          <FoldedRows label="Room sweep" summary={`${formatMinutes(c.sweepMinutesBefore)} before checkout`}>
+            <MinutesStepper
+              label="Sweep the room"
+              hint="Before checkout"
+              value={c.sweepMinutesBefore}
+              onChange={(sweepMinutesBefore) => setC({ sweepMinutesBefore })}
+              min={15}
+              max={180}
+            />
+          </FoldedRows>
         </>
       ) : null}
       <Text style={styles.removeStop} onPress={onRemove} accessibilityRole="button">
@@ -1109,7 +1120,7 @@ function FlightNumberRow({ leg, onChange, onFound }: { leg: FlightLeg; onChange:
   };
   return (
     <>
-      <Row label="Flight number" hint="Fills in airports, times and terminal for this day">
+      <Row label="Flight number">
         <TextInput
           value={text}
           onChangeText={setText}
@@ -1248,6 +1259,22 @@ function Landing({ leg, place, onChange }: { leg: FlightLeg; place: 'hotel' | 'h
         Remove landing time
       </Text>
     </>
+  );
+}
+
+/** "1 h to the airport · there 2 h early · 1 h to get ready · pack at 20:00". */
+function timingSummary(f: FlightLeg, full = false): string {
+  return (
+    [
+      `${formatMinutes(f.travelMinutes)} to the airport`,
+      `there ${formatMinutes(f.bufferMinutes)} early`,
+      full ? `${formatMinutes(f.getReadyMinutes)} to get ready` : undefined,
+      full ? `pack at ${f.packTime}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+      // "1 h" never splits over two lines.
+      .replace(/ (h|min)\b/g, '\u00a0$1')
   );
 }
 
