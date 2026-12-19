@@ -1,6 +1,7 @@
 import { AIRPORTS } from './airports';
 import type { Place } from './places';
 import type { FlightLeg, HotelCheckout, StepKind, Stop, TimelineStep, Trip } from './types';
+import { stationCity } from './stations';
 
 /**
  * Multi-stop trips: fly to Delhi, stay, fly on to Jaipur, stay, fly home.
@@ -99,6 +100,8 @@ export function stayAirport(trip: Pick<Trip, 'flight' | 'stops' | 'returnFlight'
 
 /** "Jaipur", the hotel's name, or "Stop 2" when nothing says where it is. */
 export function stopName(stop: Stop, i: number, trip?: Pick<Trip, 'flight' | 'stops' | 'returnFlight'>): string {
+  // Reached by train: the city its station is in.
+  if (!stop.flight && stop.train?.to) return stationCity(stop.train.to)!;
   const code = trip ? stayAirport(trip, i) : stop.flight?.destination;
   return code ? (AIRPORTS[code]?.city ?? code) : stop.checkout?.hotelName?.trim() || `Stop ${i + 2}`;
 }
@@ -136,11 +139,12 @@ export function blankStop(
 /** Where a trip's stays begin and end, by local departure times: for sorting hotel bookings into them. */
 function stayWindows(trip: Pick<Trip, 'flight' | 'stops' | 'returnFlight'>): { stop?: string; from?: string; to?: string }[] {
   const stops = trip.stops ?? [];
-  const first = stops.find((s) => s.flight)?.flight ?? trip.returnFlight;
-  const windows: { stop?: string; from?: string; to?: string }[] = [{ from: trip.flight?.departure, to: first?.departure }];
+  // A stop is reached by its flight, or by train; a road stop has neither.
+  const leaves = (s: Stop) => s.flight?.departure ?? s.train?.departure;
+  const nextFrom = (i: number) => stops.slice(i).map(leaves).find(Boolean) ?? trip.returnFlight?.departure;
+  const windows: { stop?: string; from?: string; to?: string }[] = [{ from: trip.flight?.departure, to: nextFrom(0) }];
   stops.forEach((s, i) => {
-    const next = stops.slice(i + 1).find((x) => x.flight)?.flight ?? trip.returnFlight;
-    windows.push({ stop: s.id, from: s.flight?.departure ?? windows[windows.length - 1].from, to: next?.departure });
+    windows.push({ stop: s.id, from: leaves(s) ?? windows[windows.length - 1].from, to: nextFrom(i + 1) });
   });
   return windows;
 }

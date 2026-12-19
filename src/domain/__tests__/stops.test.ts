@@ -9,6 +9,7 @@ import { pinPrompts } from '../pinPrompts';
 import { stepAction } from '../rides';
 import { stepKey } from '../stepsDone';
 import { checkoutStop, lastStay, planJourneys, tickKey, withReadStops } from '../stops';
+import { defaultTrain } from '../trains';
 import { buildTimeline, defaultFlight } from '../timeline';
 import { drives, withTraffic } from '../traffic';
 import { travelDay } from '../travelDay';
@@ -183,6 +184,12 @@ describe('multi-stop trips', () => {
     const early = { ...trip, stops: [{ ...trip.stops![0], flight: { ...trip.stops![0].flight!, departure: '2027-01-12T09:00' } }] };
     expect(checkoutStop(early, '2027-01-12T11:00')).toBeUndefined();
     expect(checkoutStop(early, '2027-01-13T11:00')).toBe('s1');
+  });
+
+  it('starts a stay where a train leaves too', () => {
+    const byTrain = { ...trip, stops: [{ id: 't1', train: defaultTrain('2027-01-12T17:00') }] };
+    expect(checkoutStop(byTrain, '2027-01-12T11:00')).toBeUndefined();
+    expect(checkoutStop(byTrain, '2027-01-14T10:00')).toBe('t1');
   });
 
   it('turns flights in between into stops, keeping a stop already there', () => {

@@ -14,6 +14,7 @@ import { travellers, tripFor } from '../domain/people';
 import { stepDone, stepFlight, toggleStep } from '../domain/stepsDone';
 import { addPasses } from '../domain/tickets';
 import { buildTimeline } from '../domain/timeline';
+import { instantToZoned } from '../domain/time';
 import { useAppData } from '../state/AppData';
 import { pickTickets } from '../storage/photos';
 import { newId } from '../storage/store';
@@ -193,6 +194,9 @@ export default function CheckInScreen() {
       <Text style={styles.intro}>
         {flights} · {c.airline}. StashCall opens their check-in and fills these in for you. You choose seats and confirm
         on their page. Both stay on this phone.
+      </Text>
+      <Text style={styles.help}>
+        Online check-in closes at {instantToZoned(c.closesAt, c.closesZone).slice(11, 16)}.{c.auto ? ` ${c.auto}` : ''}
       </Text>
       <Section title="PNR or booking reference">
         <TextInput
