@@ -7,6 +7,7 @@ import { useAppData } from '../state/AppData';
 import { ensureSignedIn, SHARING_SET_UP, supabase } from './client';
 import { newStatuses } from '../domain/status';
 import { notifyFamily } from '../reminders/schedule';
+import { confirmBackupCode, rememberMe, restoreWithCode, sendBackupCode, sendRestoreCode } from './backup';
 import { applyRemote, changesToPush, markPushed } from './records';
 import type { SyncRow, SyncState } from './records';
 import { toDownload } from './ticketPlan';
@@ -40,6 +41,16 @@ interface SyncContext {
   /** Stops sharing on this phone. Its data stays on the phone. */
   leave: () => Promise<void>;
   syncNow: () => Promise<void>;
+  /** The email this phone's trips are backed up to, once confirmed. */
+  backupEmail?: string;
+  /** Emails a code to back up to `email`. Starts a household of one first if needed. */
+  sendBackupCode: (email: string) => Promise<void>;
+  /** Confirms the emailed code; trips are backed up from then on. */
+  confirmBackup: (email: string, code: string) => Promise<void>;
+  /** Emails a sign-in code for an existing backup. */
+  sendRestoreCode: (email: string) => Promise<void>;
+  /** Signs in with the code and brings the backed-up trips to this phone. */
+  restore: (email: string, code: string) => Promise<void>;
 }
 
 const Ctx = createContext<SyncContext | null>(null);
@@ -55,6 +66,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [stored, setStored] = useState<Stored>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<SyncStatus>(SHARING_SET_UP ? 'off' : 'not-set-up');
+  const [backupEmail, setBackupEmail] = useState<string | undefined>();
   const storedRef = useRef(stored);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -207,6 +219,31 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     };
   }, [stored.householdId, syncNow]);
 
+  // Which email (if any) the account is backed up to. Anonymous accounts have none.
+  useEffect(() => {
+    const sb = supabase();
+    if (!sb) return;
+    const read = (user: { email?: string; is_anonymous?: boolean } | null | undefined) =>
+      setBackupEmail(user && !user.is_anonymous && user.email ? user.email : undefined);
+    sb.auth
+      .getSession()
+      .then(({ data: d }) => read(d.session?.user))
+      .catch(() => {});
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => read(session?.user));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  // A restored phone should know who it belongs to, so the account keeps the person's id.
+  const rememberedMe = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const sb = supabase();
+    if (!sb || !backupEmail || !data.meId || rememberedMe.current === data.meId) return;
+    rememberedMe.current = data.meId;
+    rememberMe(sb, data.meId).catch(() => {
+      rememberedMe.current = undefined;
+    });
+  }, [backupEmail, data.meId]);
+
   const create = useCallback(async () => {
     const sb = supabase();
     if (!sb) throw new Error('Sharing is not set up in this build.');
@@ -250,6 +287,46 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
   }, [save]);
 
+  const startBackup = useCallback(
+    async (email: string) => {
+      const sb = supabase();
+      if (!sb) throw new Error('Backup is not set up in this build.');
+      await ensureSignedIn(sb);
+      // Backups live in the household's records, so a phone that doesn't share yet gets a household of one.
+      if (!storedRef.current.householdId) await create();
+      await sendBackupCode(sb, email);
+    },
+    [create],
+  );
+
+  const confirmBackup = useCallback(async (email: string, code: string) => {
+    const sb = supabase();
+    if (!sb) throw new Error('Backup is not set up in this build.');
+    await confirmBackupCode(sb, email, code, dataRef.current.meId);
+    const { data: d } = await sb.auth.getUser();
+    if (d.user?.email) setBackupEmail(d.user.email);
+  }, []);
+
+  const startRestore = useCallback(async (email: string) => {
+    const sb = supabase();
+    if (!sb) throw new Error('Backup is not set up in this build.');
+    await sendRestoreCode(sb, email);
+  }, []);
+
+  const restore = useCallback(
+    async (email: string, code: string) => {
+      const sb = supabase();
+      if (!sb) throw new Error('Backup is not set up in this build.');
+      const r = await restoreWithCode(sb, email, code);
+      // Anything still running for this phone's old account stops here.
+      epoch.current += 1;
+      await update((d) => ({ ...d, meId: r.meId }));
+      await save({ householdId: r.householdId, inviteCode: r.inviteCode, state: {} });
+      await syncNow();
+    },
+    [save, syncNow, update],
+  );
+
   const value = useMemo<SyncContext>(
     () => ({
       status: stored.householdId ? status : SHARING_SET_UP ? 'off' : 'not-set-up',
@@ -259,8 +336,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       join,
       leave,
       syncNow,
+      backupEmail,
+      sendBackupCode: startBackup,
+      confirmBackup,
+      sendRestoreCode: startRestore,
+      restore,
     }),
-    [status, stored.householdId, stored.inviteCode, create, join, leave, syncNow],
+    [status, stored.householdId, stored.inviteCode, create, join, leave, syncNow, backupEmail, startBackup, confirmBackup, startRestore, restore],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

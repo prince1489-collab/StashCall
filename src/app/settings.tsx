@@ -128,7 +128,14 @@ export default function Settings() {
       <Text style={styles.heading}>Reminders</Text>
       <ReminderStatus />
 
-      <Section title="Sharing">
+      <Section title="Sharing and backup">
+        {SHARING_SET_UP ? (
+          <Nav
+            label="Backup and new phone"
+            value={sync.backupEmail ? `Backed up to ${sync.backupEmail}` : 'Keep trips safe if you lose or change phone'}
+            onPress={() => router.push('/backup')}
+          />
+        ) : null}
         <Nav label="Family sharing" value="Share trips with the people you travel with" onPress={() => router.push('/household')} />
         <Nav
           label="Booking emails"
@@ -145,7 +152,7 @@ export default function Settings() {
       <Section title="Privacy and help">
         <Row
           label="Your data stays on this phone"
-          hint={`${data.trips.length} trip${data.trips.length === 1 ? '' : 's'}, ${data.items.length} item${data.items.length === 1 ? '' : 's'}. Only shared trips and problem reports leave it.`}
+          hint={`${data.trips.length} trip${data.trips.length === 1 ? '' : 's'}, ${data.items.length} item${data.items.length === 1 ? '' : 's'}. Only shared or backed-up trips and problem reports leave it.`}
         />
         {SHARING_SET_UP ? (
           <SwitchRow
