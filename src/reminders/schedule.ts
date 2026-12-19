@@ -4,6 +4,7 @@ import { Linking, Platform } from 'react-native';
 import type { PlannedReminder } from './plan';
 import { alarmProblem, type AlarmProblem } from './alarmHealth';
 import { clearNativeAlarms, nativeAlarmProblem, snoozeNativeAlarm, syncNativeAlarms } from './nativeAlarm';
+import { TRAVEL_DAY_ID, configureTravelDayChannel } from './ongoing';
 
 // Android fixes a channel's sound and importance when it's first created, so
 // alarm-style reminders need a new channel id.
@@ -36,15 +37,15 @@ const SNOOZE_BUTTON = {
 /** Show reminders even when the app is open. Call once at start-up. */
 export function configureNotifications(): void {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    // The travel-day notification updates quietly in the shade; everything else pops up.
+    handleNotification: async (n) => {
+      const quiet = n.request.identifier === TRAVEL_DAY_ID;
+      return { shouldShowBanner: !quiet, shouldShowList: true, shouldPlaySound: !quiet, shouldSetBadge: false };
+    },
   });
   Notifications.setNotificationCategoryAsync(CATEGORY_ITEMS, [DONE_BUTTON, SNOOZE_BUTTON]).catch(() => {});
   Notifications.setNotificationCategoryAsync(CATEGORY_PLAIN, [SNOOZE_BUTTON]).catch(() => {});
+  configureTravelDayChannel();
   if (Platform.OS === 'android') {
     Notifications.setNotificationChannelAsync(FAMILY_CHANNEL, {
       name: 'Family updates',

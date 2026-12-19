@@ -1,0 +1,16 @@
+import { useEffect } from 'react';
+
+import { useNow } from '../hooks/useNow';
+import { useAppData } from '../state/AppData';
+import { refreshTravelDayNotice, useTravelDayNotice } from './ongoing';
+
+/** Keeps the travel-day notification up to date while the app is open. Draws nothing. */
+export function TravelDayNotice() {
+  const { data, ready } = useAppData();
+  const on = useTravelDayNotice();
+  const now = useNow(60_000);
+  useEffect(() => {
+    if (ready) void refreshTravelDayNotice(data, now);
+  }, [data, ready, now, on]);
+  return null;
+}

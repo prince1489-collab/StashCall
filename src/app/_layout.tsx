@@ -21,6 +21,7 @@ import { InboxProvider } from '../inbox/InboxProvider';
 import { colors, fonts, space } from '../ui/theme';
 import { installCrashHandler, report } from '../reports/reports';
 import { ReportsWatcher } from '../reports/ReportsWatcher';
+import { TravelDayNotice } from '../reminders/TravelDayNotice';
 
 installCrashHandler();
 configureNotifications();
@@ -43,6 +44,7 @@ export default function RootLayout() {
             <RemindersProvider>
               <ReportsWatcher />
               <NotificationActions />
+              <TravelDayNotice />
               <ShareInbox />
               <PdfPageRenderer />
               <LiveWatcher />

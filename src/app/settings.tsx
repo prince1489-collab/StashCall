@@ -20,6 +20,7 @@ import { SHARING_SET_UP } from '../sync/client';
 import { ReminderStatus } from '../ui/ReminderStatus';
 import { NATIVE_ALARMS, setFullScreenAlarms, useFullScreenAlarms } from '../reminders/nativeAlarm';
 import { useReminders } from '../reminders/Reminders';
+import { ONGOING_SUPPORTED, setTravelDayNotice, useTravelDayNotice } from '../reminders/ongoing';
 import { colors, space } from '../ui/theme';
 
 export default function Settings() {
@@ -30,6 +31,7 @@ export default function Settings() {
   const fullScreen = useFullScreenAlarms();
   const [pickingPassport, setPickingPassport] = useState(false);
   const reminders = useReminders();
+  const travelDayNotice = useTravelDayNotice();
 
   const deleteAll = () =>
     Alert.alert(
@@ -101,6 +103,14 @@ export default function Settings() {
               await setFullScreenAlarms(v);
               reminders.refresh();
             }}
+          />
+        ) : null}
+        {ONGOING_SUPPORTED ? (
+          <SwitchRow
+            label="Travel-day notification"
+            hint="A quiet notification all day: what to do now and next."
+            value={travelDayNotice}
+            onChange={(v) => void setTravelDayNotice(v)}
           />
         ) : null}
       </Section>
