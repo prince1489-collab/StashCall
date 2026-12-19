@@ -68,10 +68,16 @@ export default function Household() {
     }).catch(() => {});
 
   const stop = () =>
-    Alert.alert('Stop sharing on this phone?', 'Your trips and items stay on this phone. Changes here stop reaching the others.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Stop sharing', style: 'destructive', onPress: () => void sync.leave() },
-    ]);
+    Alert.alert(
+      'Stop sharing on this phone?',
+      sync.backupEmail
+        ? 'Your trips and items stay on this phone, but changes here stop reaching the others and are no longer backed up.'
+        : 'Your trips and items stay on this phone. Changes here stop reaching the others.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Stop sharing', style: 'destructive', onPress: () => void sync.leave() },
+      ],
+    );
 
   if (sync.status === 'not-set-up') {
     return (
