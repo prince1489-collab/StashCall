@@ -2,7 +2,8 @@ import { DEFAULTS } from './defaults';
 import { addMinutes, dayBefore, timeLabel, zonedToInstant } from './time';
 import { AIRPORTS } from './airports';
 import { journeyCheckIns } from './checkin';
-import type { Connection, FlightLeg, HotelCheckout, StepKind, Stop, TimelineStep, Trip } from './types';
+import { stationCity, stationLabel } from './stations';
+import type { Connection, FlightLeg, HotelCheckout, StepKind, Stop, TimelineStep, TrainLeg, Trip } from './types';
 
 /** How long before a connecting flight its reminder goes off: time to find the gate, or change terminal. */
 const CONNECTION_REMIND_MINUTES = 90;
@@ -202,8 +203,42 @@ export function stopSteps(stop: Stop): TimelineStep[] {
         stop: stop.id,
       }))
     : [];
+  const train = !f && stop.train?.number && stop.train.departure ? trainSteps(stop.train).map((s) => ({ ...s, stop: stop.id })) : [];
   const checkout = stop.checkout ? checkoutSteps(stop.checkout).map((s) => ({ ...s, stop: stop.id })) : [];
-  return [...flight, ...checkout];
+  return [...flight, ...train, ...checkout];
+}
+
+/**
+ * A train on to a stop, planned backwards from the hotel like a flight but
+ * with station times: pack, wake, last check, leave for the station, be on
+ * the platform, the train, and arriving.
+ */
+export function trainSteps(t: TrainLeg): TimelineStep[] {
+  const tz = t.timeZone;
+  const departs = zonedToInstant(t.departure, tz);
+  const station = addMinutes(departs, -t.bufferMinutes);
+  const leave = addMinutes(station, -t.travelMinutes);
+  const leaveCheck = addMinutes(leave, -DEFAULTS.leaveCheckMinutesBefore);
+  const wake = addMinutes(leave, -DEFAULTS.getReadyMinutes);
+  let pack = zonedToInstant(`${dayBefore(t.departure)}T${DEFAULTS.packTime}`, tz);
+  if (pack.getTime() >= wake.getTime()) pack = addMinutes(wake, -60);
+  const city = stationCity(t.to);
+  const train = [t.number, t.name].filter(Boolean).join(' ');
+  const seat = [t.travelClass, t.seat && `seat ${t.seat}`, t.pnr && `PNR ${t.pnr}`].filter(Boolean).join(' · ');
+  const steps: TimelineStep[] = [
+    step('stopPack', city ? `Pack to move on to ${city}` : 'Pack to move on', pack, tz, { notify: true, itemMoment: 'checkout' }),
+    step('stopWake', 'Wake up', wake, tz, { notify: true }),
+    step('stopLeaveCheck', 'Last check of the room', leaveCheck, tz, { notify: true, itemMoment: 'checkout' }),
+    step('stopLeave', 'Leave for the station', leave, tz, { notify: true, ...(t.from && { detail: stationLabel(t.from) }) }),
+    step('stopAirport', 'At the station', station, tz, { detail: 'Check your coach and platform on the station board' }),
+    step('stopTakeoff', train ? `Train ${train} departs` : 'Train departs', departs, tz, { estimate: false, ...(seat && { detail: seat }) }),
+  ];
+  if (t.arrives) {
+    const arrives = zonedToInstant(t.arrives, tz);
+    if (arrives.getTime() > departs.getTime())
+      steps.push(step('land', city ? `Arrive in ${city}` : 'Train arrives', arrives, tz, { estimate: false, ...(t.to && { detail: stationLabel(t.to) }) }));
+  }
+  return steps.map((x) => ({ ...x, train: true }));
 }
 
 export function checkoutSteps(c: HotelCheckout): TimelineStep[] {

@@ -26,6 +26,7 @@ import { JourneyRides, stepAction } from '../../ui/RideLinks';
 import { FamilyStatus } from '../../ui/FamilyStatus';
 import { Tickets } from '../../ui/Tickets';
 import { Timeline } from '../../ui/Timeline';
+import { TrainJourney } from '../../ui/TrainJourney';
 import { Logo } from '../../ui/Icons';
 import { colors, fonts, space } from '../../ui/theme';
 
@@ -360,7 +361,11 @@ function MultiStop({
       <StayRow trip={trip} label={stopTitle(undefined, plan)} />
       {stops.map((s) => (
         <View key={s.id}>
-          {journey(`stop:${s.id}`)}
+          {s.train && !s.flight ? (
+            <TrainJourney label={`On to ${stopName(s, stops.indexOf(s), plan)}`} train={s.train} />
+          ) : (
+            journey(`stop:${s.id}`)
+          )}
           <StayRow trip={trip} stopId={s.id} label={stopTitle(s.id, plan)} />
         </View>
       ))}

@@ -218,10 +218,37 @@ export interface Stop {
   id: string;
   /** How you get there. Unset for a stop reached by train or road. */
   flight?: FlightLeg;
+  /** The train there, when it's a train (and not a flight). */
+  train?: TrainLeg;
   /** Leaving this stop's hotel. */
   checkout?: HotelCheckout;
   /** Where you stay here, with its map pin. */
   stay?: Place;
+}
+
+/** An Indian Railways train on to a stop: 12951 Mumbai Rajdhani, MMCT → NDLS. */
+export interface TrainLeg {
+  /** Five-digit train number. */
+  number: string;
+  name?: string;
+  /** Ten-digit PNR. */
+  pnr?: string;
+  /** Station codes: "MMCT", "NDLS". */
+  from?: string;
+  to?: string;
+  /** Scheduled departure, in `timeZone`. */
+  departure: LocalDateTime;
+  /** Scheduled arrival, in `timeZone`. */
+  arrives?: LocalDateTime;
+  timeZone: string;
+  /** "3A", "SL", "CC". */
+  travelClass?: string;
+  /** "B2 34", as on the ticket. */
+  seat?: string;
+  /** Hotel to the station. */
+  travelMinutes: number;
+  /** At the station before departure. */
+  bufferMinutes: number;
 }
 
 /** One flight's live status, as the flight-status service last gave it. */
@@ -355,4 +382,6 @@ export interface TimelineStep {
   home?: boolean;
   /** The stop this step belongs to on a multi-stop trip: the flight there, or its hotel checkout. */
   stop?: string;
+  /** A step of a train journey, not a flight. */
+  train?: boolean;
 }
