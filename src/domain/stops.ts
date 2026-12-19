@@ -1,6 +1,7 @@
 import { AIRPORTS } from './airports';
 import type { Place } from './places';
 import type { FlightLeg, HotelCheckout, StepKind, Stop, TimelineStep, Trip } from './types';
+import { stationCity } from './stations';
 
 /**
  * Multi-stop trips: fly to Delhi, stay, fly on to Jaipur, stay, fly home.
@@ -99,6 +100,8 @@ export function stayAirport(trip: Pick<Trip, 'flight' | 'stops' | 'returnFlight'
 
 /** "Jaipur", the hotel's name, or "Stop 2" when nothing says where it is. */
 export function stopName(stop: Stop, i: number, trip?: Pick<Trip, 'flight' | 'stops' | 'returnFlight'>): string {
+  // Reached by train: the city its station is in.
+  if (!stop.flight && stop.train?.to) return stationCity(stop.train.to)!;
   const code = trip ? stayAirport(trip, i) : stop.flight?.destination;
   return code ? (AIRPORTS[code]?.city ?? code) : stop.checkout?.hotelName?.trim() || `Stop ${i + 2}`;
 }

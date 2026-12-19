@@ -210,7 +210,8 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       };
     case 'stopWake': {
       const leave = find('stopLeave');
-      return { title: 'Time to get up', body: leave ? `Leave for the airport at ${leave.localTime}.` : 'Moving on today.' };
+      const to = step.train ? 'the station' : 'the airport';
+      return { title: 'Time to get up', body: leave ? `Leave for ${to} at ${leave.localTime}.` : 'Moving on today.' };
     }
     case 'stopLeaveCheck':
       return {
@@ -220,8 +221,8 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
     case 'stopLeave': {
       const takeoff = find('stopTakeoff');
       return {
-        title: 'Time to leave for the airport',
-        body: leaveBody(takeoff, step, 'Your flight'),
+        title: step.train ? 'Time to leave for the station' : 'Time to leave for the airport',
+        body: leaveBody(takeoff, step, step.train ? 'Your train' : 'Your flight'),
       };
     }
     case 'connection':

@@ -44,6 +44,7 @@ import {
 } from '../../ui/Form';
 import { Timeline } from '../../ui/Timeline';
 import { colors, space } from '../../ui/theme';
+import { TrainFields } from '../../ui/TrainFields';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** "YYYY-MM-DDTHH:mm" for `days` from today at the given hour, device time. */
@@ -1029,6 +1030,13 @@ function StopSection({
             max={180}
           />
         </>
+      ) : null}
+      {!f ? (
+        <TrainFields
+          train={stop.train}
+          startDay={`${(c?.checkout ?? localDaysFromNow(9, 10)).slice(0, 10)}T10:00`}
+          onChange={(train) => onChange({ train })}
+        />
       ) : null}
       <Text style={styles.removeStop} onPress={onRemove} accessibilityRole="button">
         Remove this stop
