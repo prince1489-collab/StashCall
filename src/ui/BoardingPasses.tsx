@@ -51,8 +51,7 @@ export function BoardingPasses({ trip, compact = false }: { trip: Trip; compact?
       </View>
       {passes.length === 0 ? (
         <Text style={styles.hint}>
-          After check-in, add a screenshot of each boarding pass. They're kept on this phone, so they open at the gate
-          without signal, and aren't shared with anyone.
+          After check-in. Kept on this phone only, so they open at the gate without signal.
         </Text>
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
@@ -70,11 +69,11 @@ export function BoardingPasses({ trip, compact = false }: { trip: Trip; compact?
 }
 
 const styles = StyleSheet.create({
-  box: { backgroundColor: colors.card, borderRadius: 12, padding: space.l, marginVertical: space.m },
+  box: { backgroundColor: colors.card, borderRadius: 12, padding: space.l, marginVertical: space.s },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 16, fontFamily: fonts.bold, color: colors.text },
   link: { fontSize: 16, color: colors.accent, fontWeight: '600' },
-  hint: { fontSize: 14, color: colors.muted, marginTop: space.s, lineHeight: 20 },
+  hint: { fontSize: 14, color: colors.muted, marginTop: space.xs, lineHeight: 20 },
   row: { gap: space.m, marginTop: space.m },
   thumb: { width: 72, height: 120, borderRadius: 8, backgroundColor: colors.bg },
 });

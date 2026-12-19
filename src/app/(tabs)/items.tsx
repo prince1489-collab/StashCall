@@ -96,12 +96,15 @@ export default function Items() {
           </View>
           <Text style={styles.text}>
             {currentTrip
-              ? `Saved for every trip. The switch puts an item on ${currentTrip.name}.`
+              ? `Saved for every trip. Switch on what's coming to ${currentTrip.name}.`
               : 'Saved for every trip. Add a trip to get reminders.'}
           </Text>
-          <Text style={styles.addLink} onPress={() => router.push('/people')} accessibilityRole="button">
-            {data.owners.length > 0 ? `People: ${data.owners.map((p) => p.name).join(', ')}` : 'Travelling with others? Add people'}
-          </Text>
+          {/* Once there are people, they live in Settings; each item already says whose it is. */}
+          {data.owners.length === 0 ? (
+            <Text style={styles.addLink} onPress={() => router.push('/people')} accessibilityRole="button">
+              Travelling with others? Add people
+            </Text>
+          ) : null}
           <Section>
             {saved.map((item) => (
               <ItemRow

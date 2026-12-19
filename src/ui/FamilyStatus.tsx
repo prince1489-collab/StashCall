@@ -6,6 +6,12 @@ import type { Trip } from '../domain/types';
 import { useAppData } from '../state/AppData';
 import { colors, fonts, space } from './theme';
 
+/** Short chip words, so all four fit on one line. */
+const CHIP: Partial<Record<string, string>> = { left: 'On my way', airport: 'At the airport', landed: 'Landed', arrived: 'Arrived' };
+
+const list = (names: string[]) =>
+  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+
 const time = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 /**
@@ -19,23 +25,27 @@ export function FamilyStatus({ trip, now }: { trip: Trip; now: Date }) {
   if (going.length < 2 || !showStatus(trip, going, now)) return null;
   const me = going.find((p) => p.id === data.meId);
   const mine = me && statusOn(me, trip.id, now);
+  // Your own news is the chips below, so only the others are listed.
+  const quiet = going.filter((p) => p.id !== data.meId && !statusOn(p, trip.id, now)).map((p) => p.name);
   return (
     <View style={styles.box}>
       <Text style={styles.title}>Where everyone is</Text>
       {going.map((p) => {
         const s = statusOn(p, trip.id, now);
-        return (
+        return s ? (
           <Text key={p.id} style={styles.line}>
             <Text style={styles.name}>{p.id === data.meId ? 'You' : p.name}</Text>
-            {s ? `: ${s.label} · ${time(s.at)}` : ': no update yet'}
+            {`: ${s.label} · ${time(s.at)}`}
           </Text>
-        );
+        ) : null;
       })}
+      {/* Everyone without news on one line, not a line each. */}
+      {quiet.length > 0 ? <Text style={styles.quiet}>No update yet from {list(quiet)}</Text> : null}
       {me ? (
         <>
-          <Text style={styles.hint}>Tap to tell the others where you are.</Text>
-          <View style={styles.chips}>
+          <View style={styles.chips} accessibilityLabel="Tell the others where you are">
             {STATUS_STEPS.map(({ step, label }) => {
+              const short = CHIP[step] ?? label;
               const on = mine?.step === step;
               return (
                 <Pressable
@@ -44,8 +54,9 @@ export function FamilyStatus({ trip, now }: { trip: Trip; now: Date }) {
                   onPress={() => update((d) => setStatus(d, me.id, trip.id, step, new Date()))}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
+                  accessibilityLabel={label}
                 >
-                  <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
+                  <Text style={[styles.chipText, on && styles.chipTextOn]}>{short}</Text>
                 </Pressable>
               );
             })}
@@ -57,14 +68,14 @@ export function FamilyStatus({ trip, now }: { trip: Trip; now: Date }) {
 }
 
 const styles = StyleSheet.create({
-  box: { backgroundColor: colors.card, borderRadius: 12, padding: space.l, marginVertical: space.m },
-  title: { fontSize: 16, fontFamily: fonts.bold, color: colors.text, marginBottom: space.s },
+  box: { backgroundColor: colors.card, borderRadius: 16, padding: space.l, marginVertical: space.m },
+  title: { fontSize: 16, fontFamily: fonts.bold, color: colors.text, marginBottom: space.xs },
   line: { fontSize: 15, color: colors.text, marginTop: space.xs },
   name: { fontWeight: '600' },
-  hint: { fontSize: 14, color: colors.muted, marginTop: space.m },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, marginTop: space.s },
-  chip: { borderWidth: 1, borderColor: colors.accent, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 14 },
+  quiet: { fontSize: 14, color: colors.muted, marginTop: space.xs },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: space.m },
+  chip: { backgroundColor: colors.accentSoft, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12 },
   chipOn: { backgroundColor: colors.accent },
-  chipText: { color: colors.accent, fontSize: 14, fontWeight: '600' },
+  chipText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
   chipTextOn: { color: '#fff' },
 });
