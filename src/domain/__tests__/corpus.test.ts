@@ -57,6 +57,46 @@ const SAMPLES: Sample[] = [
     want: { flightNumber: 'UK955', departure: '2027-01-20T19:00' },
   },
   {
+    name: 'ixigo e-ticket, old city names',
+    text: 'ixigo Trip ID: 1234567890\nAir India Express IX 2731\nBangalore (BLR) → Calicut (CCJ)\nSat, 09 Jan 2027 · 07:40 - 08:50\nPNR: AB12CD',
+    want: { flightNumber: 'IX2731', departure: '2027-01-09T07:40', from: 'BLR', to: 'CCJ' },
+  },
+  {
+    name: 'Cleartrip, airport names only',
+    text: 'Trip ID 2612190001\nIndiGo 6E-6123\nDeparts Kempegowda International Airport, Terminal 1\n10 Jan 2027, 14:05\nArrives Rajiv Gandhi International Airport\n10 Jan 2027, 15:20',
+    want: { flightNumber: '6E6123', departure: '2027-01-10T14:05', from: 'BLR', to: 'HYD' },
+  },
+  {
+    name: 'EaseMyTrip, UDAN route',
+    text: 'EaseMyTrip Booking ID EMT123456\nAlliance Air 9I 627\nDelhi (DEL) to Shimla (SLV)\nTravel Date: 14-Jan-2027\nDeparture 06:20 Arrival 07:35',
+    want: { flightNumber: '9I627', departure: '2027-01-14T06:20', from: 'DEL', to: 'SLV' },
+  },
+  {
+    name: 'Goibibo, hyphenated airport pair',
+    text: 'Goibibo booking GO123ABC\nSpiceJet SG 2961\nPNR ZX9Y8W\nDEL-DBR\n16 Jan 2027 | Dep 10:25 | Arr 12:00',
+    want: { flightNumber: 'SG2961', departure: '2027-01-16T10:25', from: 'DEL', to: 'DBR' },
+  },
+  {
+    name: 'Star Air boarding pass',
+    text: 'STAR AIR\nS5 131\nFROM BELGAUM TO MUMBAI\nDATE 18JAN27\nBOARDING 08:10\nDEPARTURE 08:40',
+    want: { flightNumber: 'S5131', departure: '2027-01-18T08:40', from: 'IXG', to: 'BOM' },
+  },
+  {
+    name: 'Air India, new Rajkot airport',
+    text: 'Air India AI 656\nBooking ref QWE7RT\nMumbai BOM 20 Jan 2027 18:30\nRajkot HSR 20 Jan 2027 19:40',
+    want: { flightNumber: 'AI656', departure: '2027-01-20T18:30', from: 'BOM', to: 'HSR' },
+  },
+  {
+    name: 'Yatra, Andaman',
+    text: 'Yatra Ref No. 1001234\nIndiGo 6E 283\nChennai (MAA) - Port Blair (IXZ)\nDeparture: 22 Jan 2027 05:10\nArrival: 22 Jan 2027 07:25',
+    want: { flightNumber: '6E283', departure: '2027-01-22T05:10', from: 'MAA', to: 'IXZ' },
+  },
+  {
+    name: 'Akasa email, north-east',
+    text: 'Akasa Air booking confirmed\nPNR K7L8M9\nQP 1521 Kolkata to Dibrugarh\nTue, 26 Jan 2027\nDeparts 11:35 Arrives 13:05',
+    want: { flightNumber: 'QP1521', departure: '2027-01-26T11:35', from: 'CCU', to: 'DIB' },
+  },
+  {
     name: 'Booking.com hotel',
     text: 'Booking confirmation 4021.123.456\nHotel Example, Jaipur\nCheck-in Fri 22 Jan 2027 from 14:00\nCheck-out Sun 24 Jan 2027 until 11:00',
     want: { checkout: '2027-01-24T11:00' },
