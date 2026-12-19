@@ -171,12 +171,15 @@ const NO_PASS_HOURS = 2;
  * so there's still time to do it from the car.
  */
 export function planBoardingPassWarnings(trip: Trip, now: Date, meId?: string): PlannedReminder[] {
-  if ((trip.passes ?? []).length > 0) return [];
+  // Passes aren't tied to a flight, so a pass saved once a check-in has opened
+  // counts for that check-in: the outbound pass doesn't hide the return's warning.
+  const passTimes = (trip.passes ?? []).map((p) => Date.parse(p.addedAt)).filter((t) => !Number.isNaN(t));
   const steps = buildTimeline(trip);
   const done = steps.filter((s) => s.kind === 'checkin' && stepDone(trip, meId, s, steps)).map(stepFlight);
   const out: PlannedReminder[] = [];
   for (const c of checkIns(trip)) {
     if (done.includes(c.flightNumbers[0])) continue;
+    if (passTimes.some((t) => t >= c.at.getTime())) continue;
     const leave = firstLeave(steps, c);
     let at = addMinutes(c.closesAt, -NO_PASS_HOURS * 60);
     if (leave && addMinutes(leave, -30).getTime() < at.getTime()) at = addMinutes(leave, -30);

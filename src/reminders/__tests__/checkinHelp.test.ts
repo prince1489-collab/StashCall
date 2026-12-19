@@ -45,7 +45,17 @@ describe('check-in help', () => {
   });
 
   it('stays quiet once a boarding pass is saved', () => {
-    const withPass = { ...t, passes: [{ id: 'p', uri: 'file://p.jpg', addedAt: '' }] } as Trip;
+    const withPass = { ...t, passes: [{ id: 'p', uri: 'file://p.jpg', addedAt: '2026-12-05T10:00:00Z' }] } as Trip;
     expect(planBoardingPassWarnings(withPass, before)).toEqual([]);
+  });
+
+  it("doesn't let the outbound pass hide the return flight's warning", () => {
+    const round: Trip = {
+      ...t,
+      returnFlight: { ...defaultFlight('2026-12-10T18:00', 'Asia/Kolkata', false), flightNumber: '6E2009', airport: 'DEL' },
+      passes: [{ id: 'p', uri: 'file://p.jpg', addedAt: '2026-12-05T10:00:00Z' }],
+    };
+    const titles = planBoardingPassWarnings(round, before).map((w) => w.title);
+    expect(titles).toEqual(['No boarding pass yet for 6E2009']);
   });
 });
