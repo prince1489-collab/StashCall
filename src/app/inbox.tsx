@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
 import { updatePerson } from '../domain/people';
 import type { InboxEmail } from '../inbox/api';
@@ -34,6 +34,7 @@ export default function Inbox() {
   const inbox = useInbox();
   const [busyId, setBusyId] = useState<string>();
   const [starting, setStarting] = useState(false);
+  const [filterTip, setFilterTip] = useState(false);
 
   const start = async () => {
     setStarting(true);
@@ -123,6 +124,23 @@ export default function Inbox() {
         <Text style={styles.addressNote}>Press and hold to copy. Your household's own address: keep it to yourselves.</Text>
       </View>
       {inbox.address ? <PrimaryButton label="Send the address to myself" onPress={() => void share()} /> : null}
+      {inbox.address ? (
+        <Text style={styles.link} onPress={() => setFilterTip((v) => !v)} accessibilityRole="button">
+          {filterTip ? 'Hide' : 'Forward airline emails automatically'}
+        </Text>
+      ) : null}
+      {filterTip && inbox.address ? (
+        <View style={styles.tip}>
+          <Text style={styles.note}>
+            In Gmail on a computer, first add your StashCall address under Settings, Forwarding. Gmail sends a confirmation
+            code, which shows up in this list. Then search for the line below, choose Create filter, tick Forward it to and
+            pick your StashCall address. New bookings then arrive here by themselves.
+          </Text>
+          <Text style={styles.filter} selectable>
+            {GMAIL_FILTER}
+          </Text>
+        </View>
+      ) : null}
 
       <Text style={styles.heading}>{inbox.emails.length > 0 ? 'To check' : 'Nothing waiting'}</Text>
       {inbox.emails.length === 0 ? (
@@ -163,9 +181,15 @@ export default function Inbox() {
   );
 }
 
+/** Airline and travel-site senders, for a Gmail filter that forwards bookings. */
+const GMAIL_FILTER =
+  'from:(goindigo.in OR akasaair.com OR airindia.com OR airindiaexpress.com OR spicejet.com OR allianceair.in OR makemytrip.com OR cleartrip.com OR ixigo.com OR easemytrip.com OR goibibo.com OR yatra.com)';
+
 const styles = StyleSheet.create({
   container: { padding: space.l, paddingBottom: 48, gap: space.m },
   lead: { fontSize: 15, color: colors.muted, lineHeight: 21 },
+  tip: { backgroundColor: colors.accentSoft, borderRadius: 12, padding: space.m, gap: space.s },
+  filter: { fontSize: 13, color: colors.text, fontFamily: Platform.OS === 'android' ? 'monospace' : 'Menlo' },
   note: { fontSize: 13, color: colors.muted, lineHeight: 19 },
   link: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.s },
   heading: { fontSize: 18, fontFamily: fonts.bold, color: colors.text, marginTop: space.s },
