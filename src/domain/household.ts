@@ -109,6 +109,8 @@ export function mergeDuplicateItems(data: AppData): AppData {
       photoUri: keep.photoUri ?? sorted.find((i) => i.photoUri)?.photoUri,
       note: keep.note ?? sorted.find((i) => i.note)?.note,
       presetId: keep.presetId ?? sorted.find((i) => i.presetId)?.presetId,
+      // Set differently on each phone: remind at both moments, so none is lost.
+      moment: sorted.every((i) => i.moment === keep.moment) ? keep.moment : 'both',
     });
     for (const other of sorted.slice(1)) into.set(other.id, keep.id);
   }

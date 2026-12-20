@@ -144,4 +144,15 @@ describe('mergeDuplicateItems', () => {
     expect(out.trips[0].ticked.pack).toEqual(['a']);
     expect(mergeDuplicateItems(out)).toBe(out);
   });
+
+  it('reminds at both moments when the copies were set differently', () => {
+    const d = {
+      ...empty(),
+      items: [
+        { id: 'a', name: 'Glasses', moment: 'home', createdAt: '' },
+        { id: 'b', name: 'Glasses', moment: 'checkout', createdAt: '' },
+      ],
+    } as unknown as AppData;
+    expect(mergeDuplicateItems(d).items).toEqual([{ id: 'a', name: 'Glasses', moment: 'both', createdAt: '' }]);
+  });
 });
