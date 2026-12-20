@@ -6,6 +6,7 @@ import { AppState } from 'react-native';
 import { useAppData } from '../state/AppData';
 import { ensureSignedIn, SHARING_SET_UP, supabase } from './client';
 import { newStatuses } from '../domain/status';
+import { mergeDuplicateItems } from '../domain/household';
 import { notifyFamily } from '../reminders/schedule';
 import { confirmBackupCode, rememberMe, restoreWithCode, sendBackupCode, sendRestoreCode } from './backup';
 import { applyRemote, changesToPush, markPushed } from './records';
@@ -105,6 +106,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     setStatus('syncing');
     try {
       await ensureSignedIn(sb);
+      // Merge duplicates here first: another phone may already have merged
+      // them and sent a deletion, and this phone's photo of the copy it
+      // dropped must move to the one kept before that deletion is applied.
+      if (mergeDuplicateItems(dataRef.current) !== dataRef.current) await update(mergeDuplicateItems);
+      if (!stillHere()) return;
       let query = sb.from('records').select('kind,id,data,deleted,updated_at').eq('household_id', s.householdId);
       // Overlap a minute: a slow save can land with a slightly older server time.
       if (s.lastPull) query = query.gte('updated_at', new Date(Date.parse(s.lastPull) - 60_000).toISOString());
@@ -113,7 +119,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       if (!stillHere()) return;
       let state = s.state;
       if (rows && rows.length > 0) {
-        const preview = applyRemote(dataRef.current, state, rows as SyncRow[]);
+        const preview = applyRemote(mergeDuplicateItems(dataRef.current), state, rows as SyncRow[]);
         // Only touch the app's data when something actually changed, or an idle
         // phone would keep re-saving and re-syncing the same rows.
         if (preview.changed) {
@@ -130,8 +136,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         }
       }
       const lastPull = rows && rows.length > 0 ? (rows[rows.length - 1] as SyncRow).updated_at : s.lastPull;
+      // Two phones that each had a list before sharing both bring their own
+      // "Passports": keep one. Every phone keeps the same one, and the
+      // other copies are deleted for everyone by the push below.
+      if (mergeDuplicateItems(dataRef.current) !== dataRef.current) await update(mergeDuplicateItems);
+      if (!stillHere()) return;
 
-      const outgoing = changesToPush(dataRef.current, state);
+      // Merged again in case the save above hasn't reached dataRef yet (it returns the same data if nothing to merge).
+      const outgoing = changesToPush(mergeDuplicateItems(dataRef.current), state);
       if (!stillHere()) return;
       if (outgoing.length > 0) {
         const { error: pushError } = await sb

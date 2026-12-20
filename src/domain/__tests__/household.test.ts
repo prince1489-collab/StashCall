@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AppData } from '../../storage/store';
-import { addPresets, ensureOwner, removeItem, removeTrip, savedItems, setOnCurrentTrip, upsertItem } from '../household';
+import { addPresets, ensureOwner, mergeDuplicateItems, removeItem, removeTrip, savedItems, setOnCurrentTrip, upsertItem } from '../household';
 import type { Trip } from '../types';
 
 let n = 0;
@@ -123,5 +123,36 @@ describe('item changes follow the trip being looked at', () => {
     d = addPresets(d, ['glasses'], () => 'g', new Date(), 'delhi');
     expect(d.trips.find((t) => t.id === 'delhi')!.itemIds).toEqual(['x', 'y', 'g']);
     expect(d.trips.find((t) => t.id === 'london')!.itemIds).toEqual([]);
+  });
+});
+
+describe('mergeDuplicateItems', () => {
+  it('keeps one of each item two phones both had, on every trip and tick', () => {
+    const d: AppData = {
+      ...empty([trip({ itemIds: ['b', 'a', 'c'], ticked: { pack: ['b'] } })]),
+      items: [
+        { id: 'b', name: 'Passports', moment: 'leaving', presetId: 'passport', photoUri: 'file://p.jpg', createdAt: '' },
+        { id: 'a', name: 'Passports', moment: 'leaving', presetId: 'passport', createdAt: '' },
+        { id: 'c', name: 'Glasses', moment: 'both', createdAt: '' },
+        { id: 'd', name: 'Passports', moment: 'leaving', ownerId: 'dad', createdAt: '' },
+      ],
+    } as AppData;
+    const out = mergeDuplicateItems(d);
+    expect(out.items.map((i) => i.id)).toEqual(['a', 'c', 'd']);
+    expect(out.items[0].photoUri).toBe('file://p.jpg');
+    expect(out.trips[0].itemIds).toEqual(['a', 'c']);
+    expect(out.trips[0].ticked.pack).toEqual(['a']);
+    expect(mergeDuplicateItems(out)).toBe(out);
+  });
+
+  it('reminds at both moments when the copies were set differently', () => {
+    const d = {
+      ...empty(),
+      items: [
+        { id: 'a', name: 'Glasses', moment: 'home', createdAt: '' },
+        { id: 'b', name: 'Glasses', moment: 'checkout', createdAt: '' },
+      ],
+    } as unknown as AppData;
+    expect(mergeDuplicateItems(d).items).toEqual([{ id: 'a', name: 'Glasses', moment: 'both', createdAt: '' }]);
   });
 });

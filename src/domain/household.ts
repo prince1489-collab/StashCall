@@ -85,3 +85,44 @@ function addToTrip(data: AppData, itemIds: string[], tripId?: string): AppData {
   const ids = Array.from(new Set([...trip.itemIds, ...itemIds]));
   return { ...data, trips: data.trips.map((t) => (t.id === trip.id ? { ...t, itemIds: ids } : t)) };
 }
+
+/**
+ * Two phones that each had their own list before one joined the other's
+ * family both bring their "Passports": the same item twice, with different
+ * ids. Items with the same name, owner and trip become one. The one with the
+ * smallest id stays, so every phone picks the same one and the others are
+ * deleted everywhere on the next sync. Trips and ticks move to the one kept,
+ * and a photo or note only the other copy had is kept too.
+ */
+export function mergeDuplicateItems(data: AppData): AppData {
+  const keyOf = (i: Item) => `${i.tripId ?? ''}|${i.ownerId ?? ''}|${i.name.trim().toLowerCase()}`;
+  const groups = new Map<string, Item[]>();
+  for (const i of data.items) groups.set(keyOf(i), [...(groups.get(keyOf(i)) ?? []), i]);
+  const into = new Map<string, string>();
+  const kept = new Map<string, Item>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const sorted = [...group].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const keep = sorted[0];
+    kept.set(keep.id, {
+      ...keep,
+      photoUri: keep.photoUri ?? sorted.find((i) => i.photoUri)?.photoUri,
+      note: keep.note ?? sorted.find((i) => i.note)?.note,
+      presetId: keep.presetId ?? sorted.find((i) => i.presetId)?.presetId,
+      // Set differently on each phone: remind at both moments, so none is lost.
+      moment: sorted.every((i) => i.moment === keep.moment) ? keep.moment : 'both',
+    });
+    for (const other of sorted.slice(1)) into.set(other.id, keep.id);
+  }
+  if (into.size === 0) return data;
+  const swap = (ids: string[]) => Array.from(new Set(ids.map((x) => into.get(x) ?? x)));
+  return {
+    ...data,
+    items: data.items.filter((i) => !into.has(i.id)).map((i) => kept.get(i.id) ?? i),
+    trips: data.trips.map((t) =>
+      t.itemIds.some((x) => into.has(x)) || Object.values(t.ticked).some((v) => v?.some((x) => into.has(x)))
+        ? { ...t, itemIds: swap(t.itemIds), ticked: Object.fromEntries(Object.entries(t.ticked).map(([k, v]) => [k, swap(v ?? [])])) }
+        : t,
+    ),
+  };
+}
