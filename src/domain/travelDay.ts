@@ -13,8 +13,8 @@ const HOTEL: StepKind[] = ['sweep', 'checkout'];
 
 /** How long a step stays "now" after its time, unless it's ticked off. */
 export const GRACE_MINUTES = 30;
-const LEAD_MINUTES = 60;
-const TAIL_MINUTES = 30;
+export const LEAD_MINUTES = 60;
+export const TAIL_MINUTES = 30;
 
 export interface TravelDay {
   /** The thing to do now. */
@@ -26,7 +26,7 @@ export interface TravelDay {
 }
 
 /** The day's groups: the way there, each hotel checkout, each flight on to a stop, and the way home. */
-function groups(steps: TimelineStep[]): TimelineStep[][] {
+export function groups(steps: TimelineStep[]): TimelineStep[][] {
   const day = steps.filter((s) => !BEFORE.includes(s.kind));
   const key = (s: TimelineStep) => (HOTEL.includes(s.kind) ? `hotel:${s.stop ?? ''}` : s.stop ? `stop:${s.stop}` : s.home ? 'home' : 'out');
   const out = new Map<string, TimelineStep[]>();
