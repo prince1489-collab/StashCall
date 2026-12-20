@@ -1,6 +1,6 @@
-import { Link, router } from 'expo-router';
-import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Link, router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Alert, BackHandler, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
 import { liveLine, livePlan } from '../../domain/live';
 import { zonedToInstant } from '../../domain/time';
@@ -33,8 +33,8 @@ import { colors, fonts, space } from '../../ui/theme';
 export default function TripScreen() {
   const { data, currentTrip, viewingId, ready } = useAppData();
   if (!ready) return null;
-  // With more than one trip, the tab opens on the list. Tap one to open it.
-  if (data.trips.length > 1 && !viewingId) return <TripList />;
+  // The tab opens on the list of trips, even with just one. Tap one to open it.
+  if (data.trips.length > 0 && !viewingId) return <TripList />;
 
   if (!currentTrip) {
     return (
@@ -178,13 +178,21 @@ function TripDetail({ trip }: { trip: Trip }) {
   const share = () =>
     Share.share({ message: tripChecklistText(mine, data.items, data.owners, formatLocalDate) }).catch(() => {});
   const days = formatTripDays(plan, now.getFullYear());
+  // The phone's back button goes back to the list of trips, like "All trips".
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        viewTrip(undefined);
+        return true;
+      });
+      return () => sub.remove();
+    }, [viewTrip]),
+  );
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      {data.trips.length > 1 ? (
-        <Text style={styles.back} onPress={() => viewTrip(undefined)} accessibilityRole="button">
-          ‹ All trips
-        </Text>
-      ) : null}
+      <Text style={styles.back} onPress={() => viewTrip(undefined)} accessibilityRole="button">
+        ‹ All trips
+      </Text>
       <Text style={styles.title}>{trip.name}</Text>
       <Text style={styles.note}>
         {[days, goingNames(trip, data.owners)].filter(Boolean).join(' · ')}
@@ -197,11 +205,6 @@ function TripDetail({ trip }: { trip: Trip }) {
         <Text style={styles.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share checklist">
           Share
         </Text>
-        {data.trips.length > 1 ? null : (
-          <Link href={{ pathname: '/trip/edit', params: { new: '1' } }} style={styles.action} accessibilityRole="button">
-            New trip
-          </Link>
-        )}
       </View>
       <SharedWith trip={trip} />
       <FamilyStatus trip={trip} now={now} />
