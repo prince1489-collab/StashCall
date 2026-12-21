@@ -233,9 +233,18 @@ function FullNameRow({ person, onSave }: { person: Person; onSave: (fullName: st
   const latest = useRef({ value, onSave, stored: person.fullName ?? '' });
   latest.current = { value, onSave, stored: person.fullName ?? '' };
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Only a name typed here is written back, so an untouched row never
+  // overwrites a newer name that came in from another phone.
+  const edited = useRef(false);
+  const stored = person.fullName ?? '';
+  useEffect(() => {
+    if (!edited.current) setValue(stored);
+  }, [stored]);
   const save = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = undefined;
+    if (!edited.current) return;
+    edited.current = false;
     const { value: v, onSave: write, stored } = latest.current;
     const clean = v.trim().replace(/\s+/g, ' ');
     if (clean === stored) return;
@@ -243,6 +252,7 @@ function FullNameRow({ person, onSave }: { person: Person; onSave: (fullName: st
     setSaved(true);
   };
   const change = (text: string) => {
+    edited.current = true;
     setValue(text);
     setSaved(false);
     if (timer.current) clearTimeout(timer.current);
