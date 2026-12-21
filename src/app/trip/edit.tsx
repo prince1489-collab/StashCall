@@ -9,7 +9,7 @@ import { addTickets } from '../../domain/tickets';
 import { draftFromTicket, joinLegs, flightLeg, isReturnOf, withHotelCheckout, withLookup } from '../../domain/ticketDraft';
 import { lookupFlight } from '../../live/api';
 import { describeTicket, hasTripDetails, isFlightNumber, type FlightDetails, type TicketDetails } from '../../domain/ticketParse';
-import { buildTimeline, defaultFlight } from '../../domain/timeline';
+import { buildTimeline, defaultFlight, exitMinutes } from '../../domain/timeline';
 import { autoTripName, isAutoName } from '../../domain/trips';
 import { journeyFlights, namedOn, sortJourneys } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
@@ -1258,12 +1258,19 @@ function Landing({ leg, place, onChange }: { leg: FlightLeg; place: 'hotel' | 'h
         onChange={(lands) => onChange({ lands })}
       />
       <MinutesStepper
+        label="Landing to out of the airport"
+        hint={leg.international ? 'Immigration, bags and customs' : 'Off the plane and bags'}
+        value={exitMinutes(leg)}
+        onChange={(exitMinutes) => onChange({ exitMinutes })}
+        min={15}
+      />
+      <MinutesStepper
         label={place === 'hotel' ? 'Airport to hotel' : 'Airport to home'}
         value={leg.onwardMinutes ?? DEFAULTS.travelMinutes}
         onChange={(onwardMinutes) => onChange({ onwardMinutes })}
         min={15}
       />
-      <Text style={styles.addLanding} onPress={() => onChange({ lands: undefined, onwardMinutes: undefined })} accessibilityRole="button">
+      <Text style={styles.addLanding} onPress={() => onChange({ lands: undefined, onwardMinutes: undefined, exitMinutes: undefined })} accessibilityRole="button">
         Remove landing time
       </Text>
     </>

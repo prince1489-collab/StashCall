@@ -6,7 +6,7 @@ import { driverMessage, pickupDue, pickupText, pickupUpdate, rideFrom, rideTo, s
 import type { Places, Ride } from '../domain/rides';
 import type { Place } from '../domain/places';
 import { addMinutes, timeLabel, zonedToInstant } from '../domain/time';
-import { EXIT_MINUTES } from '../domain/timeline';
+import { exitMinutes } from '../domain/timeline';
 import type { FlightLeg, TimelineStep } from '../domain/types';
 import { useAppData } from '../state/AppData';
 import { useNow } from '../hooks/useNow';
@@ -89,10 +89,10 @@ const styles = StyleSheet.create({
  * terminal and pickup time as they stand now, live delays included. Opens
  * WhatsApp or Messages with it written; the person picks who and presses Send.
  */
-function TellPickup({ f, bookedLands, dark }: { f: FlightLeg; bookedLands?: string; dark: boolean }) {
+function TellPickup({ f, bookedLands, dark, group }: { f: FlightLeg; bookedLands?: string; dark: boolean; group: boolean }) {
   const now = useNow();
   if (!pickupDue(f, now)) return null;
-  const u = pickupUpdate(f, now, bookedLands);
+  const u = pickupUpdate(f, now, bookedLands, group);
   if (!u) return null;
   const text = pickupText(u);
   const open = (url: string) => Linking.openURL(url).catch(() => {});
@@ -123,6 +123,7 @@ export function JourneyRides({
   places = {},
   bookedLands,
   dark = false,
+  group = false,
 }: {
   f: FlightLeg;
   leave?: TimelineStep;
@@ -133,6 +134,8 @@ export function JourneyRides({
   /** The landing time as booked, to tell how late the live one is. */
   bookedLands?: string;
   dark?: boolean;
+  /** Several people travel together: the pickup message says "we". */
+  group?: boolean;
 }) {
   // Going: home to the airport, then on to the hotel. Coming home: the other way round.
   const start = home || stop ? places.stay : places.home;
@@ -143,7 +146,7 @@ export function JourneyRides({
   let there: string | undefined;
   if (f.lands) {
     const tz = (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone;
-    const pickup = addMinutes(zonedToInstant(f.lands, tz), EXIT_MINUTES);
+    const pickup = addMinutes(zonedToInstant(f.lands, tz), exitMinutes(f));
     from = rideFrom(f, { day: day(pickup, tz), time: timeLabel(pickup, tz) }, home ? 'home' : 'hotel', end);
     if (f.onwardTraffic) there = `${home ? 'home' : 'there'} about ${timeLabel(addMinutes(pickup, f.onwardTraffic.minutes), tz)} with traffic`;
   }
@@ -163,7 +166,7 @@ export function JourneyRides({
       ) : (
         <Text style={[styles.hint, dark && styles.onNavyMuted]}>Add when you land (Edit) to plan the ride from the airport.</Text>
       )}
-      <TellPickup f={f} bookedLands={bookedLands} dark={dark} />
+      <TellPickup f={f} bookedLands={bookedLands} dark={dark} group={group} />
     </View>
   );
 }

@@ -1,6 +1,6 @@
 import { AIRPORTS } from './airports';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
-import { EXIT_MINUTES } from './timeline';
+import { exitMinutes } from './timeline';
 import { mapsLink } from './places';
 import { lastStay, stayBefore } from './stops';
 import type { Place } from './places';
@@ -138,6 +138,10 @@ export interface PickupUpdate {
   landed: boolean;
   /** Once landed: minutes until the pickup time, never below 0. */
   outIn?: number;
+  /** Minutes from landing to being out: more after a flight from abroad. */
+  exit: number;
+  /** More than one person is travelling: the message says "we". */
+  group?: boolean;
 }
 
 /**
@@ -146,7 +150,7 @@ export interface PickupUpdate {
  * `f` is the live plan; `scheduledLands` the landing time as booked.
  * Undefined when there's no landing time to tell.
  */
-export function pickupUpdate(f: FlightLeg, now: Date, scheduledLands?: string): PickupUpdate | undefined {
+export function pickupUpdate(f: FlightLeg, now: Date, scheduledLands?: string, group = false): PickupUpdate | undefined {
   if (!f.lands) return undefined;
   const tz = (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone;
   const lands = zonedToInstant(f.lands, tz);
@@ -158,32 +162,38 @@ export function pickupUpdate(f: FlightLeg, now: Date, scheduledLands?: string): 
     flight: last ? last.flightNumber : f.flightNumber,
     where: airportLabel(f.destination, f.arrivalTerminal),
     lands: timeLabel(lands, tz),
-    pickup: timeLabel(addMinutes(lands, EXIT_MINUTES), tz),
+    pickup: timeLabel(addMinutes(lands, exitMinutes(f)), tz),
+    exit: exitMinutes(f),
+    ...(group && { group }),
     ...(late >= 5 && { late }),
     // Live status wins: a flight still in the air, cancelled or diverted
     // hasn't landed, whatever the clock says.
-    ...landedNow(status, lands, now),
+    ...landedNow(status, lands, now, exitMinutes(f)),
   };
 }
 
-function landedNow(status: string | undefined, lands: Date, now: Date): { landed: boolean; outIn?: number } {
+function landedNow(status: string | undefined, lands: Date, now: Date, exit: number): { landed: boolean; outIn?: number } {
   const landed = status === 'Landed' || (!status && now.getTime() >= lands.getTime());
   if (!landed) return { landed };
-  const pickup = addMinutes(lands, EXIT_MINUTES).getTime();
-  return { landed, outIn: Math.min(EXIT_MINUTES, Math.max(0, Math.round((pickup - now.getTime()) / 60000))) };
+  const pickup = addMinutes(lands, exit).getTime();
+  return { landed, outIn: Math.min(exit, Math.max(0, Math.round((pickup - now.getTime()) / 60000))) };
 }
 
 /** "Hi, my flight 6E7415 lands at Pantnagar airport (PGH) at 12:55, 25 min late. Please pick me up at about 13:25." */
 export function pickupText(u: PickupUpdate): string {
   const late = u.late ? `, ${u.late >= 60 ? `${Math.floor(u.late / 60)} h${u.late % 60 ? ` ${u.late % 60} min` : ''}` : `${u.late} min`} late` : '';
-  const flight = u.flight ? `my flight ${u.flight}` : 'my flight';
+  const w = u.group
+    ? { my: 'our', landed: "we've", on: "we're", will: "We'll", me: 'us' }
+    : { my: 'my', landed: "I've", on: "I'm", will: "I'll", me: 'me' };
+  const way = u.group ? 'our way' : 'my way';
+  const flight = u.flight ? `${w.my} flight ${u.flight}` : `${w.my} flight`;
   if (u.landed) {
-    const out = u.outIn ?? EXIT_MINUTES;
+    const out = u.outIn ?? u.exit;
     return out <= 5
-      ? `Hi, I've landed at ${u.where} and I'm on my way out now.`
-      : `Hi, I've landed at ${u.where}. I'll be out in about ${out} min, around ${u.pickup}.`;
+      ? `Hi, ${w.landed} landed at ${u.where} and ${w.on} on ${way} out now.`
+      : `Hi, ${w.landed} landed at ${u.where}. ${w.will} be out in about ${out} min, around ${u.pickup}.`;
   }
-  return `Hi, ${flight} lands at ${u.where} at ${u.lands}${late}. Please pick me up at about ${u.pickup}.`;
+  return `Hi, ${flight} lands at ${u.where} at ${u.lands}${late}. Please pick ${w.me} up at about ${u.pickup}.`;
 }
 
 /** Android's and iPhone's messages app with the text written, for someone not on WhatsApp. */
@@ -260,7 +270,7 @@ export function stepAction(
   if (s.kind === 'land') {
     const f = journey.f;
     if (!f) return undefined;
-    const pickup = addMinutes(s.at, EXIT_MINUTES);
+    const pickup = addMinutes(s.at, exitMinutes(f));
     const ride = rideFrom(f, { day: day(pickup, s.timeZone), time: timeLabel(pickup, s.timeZone) }, journey.toHome ? 'home' : 'hotel', journey.to);
     return ride ? { label: 'Message a driver', url: whatsappUrl(driverMessage(ride, templates?.fromAirport, true)) } : undefined;
   }

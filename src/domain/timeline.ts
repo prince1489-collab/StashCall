@@ -22,7 +22,55 @@ export function buildTimeline(trip: Pick<Trip, 'flight' | 'checkout' | 'returnFl
   if (trip.checkout) steps.push(...checkoutSteps(trip.checkout));
   for (const stop of trip.stops ?? []) steps.push(...stopSteps(stop));
   if (trip.returnFlight) steps.push(...returnFlightSteps(trip.returnFlight));
-  return steps.sort((a, b) => a.at.getTime() - b.at.getTime());
+  return dropCheckoutsAfterLeaving(trip, steps).sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/**
+ * A booking gives the latest checkout, but a 02:15 flight home means
+ * leaving the night before. Once you've left a hotel for the airport or
+ * station, its room sweep and checkout are no use: the "last check of the
+ * room" before leaving already covers the sweep. Drops the sweep when it
+ * would come after that last check, and the checkout when it comes after
+ * leaving.
+ */
+function dropCheckoutsAfterLeaving(trip: Pick<Trip, 'checkout' | 'returnFlight' | 'stops'>, steps: TimelineStep[]): TimelineStep[] {
+  const stops = trip.stops ?? [];
+  // The journey away from each hotel: the next stop's flight or train, else the flight home.
+  const leaving = (i: number): { leave?: TimelineStep; check?: TimelineStep } => {
+    const next = stops[i + 1];
+    if (next && (next.flight || next.train)) {
+      return {
+        leave: steps.find((s) => s.kind === 'stopLeave' && s.stop === next.id),
+        check: steps.find((s) => s.kind === 'stopLeaveCheck' && s.stop === next.id),
+      };
+    }
+    if (next) return {}; // Moving on by road: you leave at checkout.
+    return { leave: steps.find((s) => s.kind === 'returnLeave'), check: steps.find((s) => s.kind === 'returnLeaveCheck') };
+  };
+  const drop = new Set<TimelineStep>();
+  // -1 is the trip's own first hotel; 0.. are the stops' hotels.
+  for (let i = -1; i < stops.length; i++) {
+    const stopId = i < 0 ? undefined : stops[i].id;
+    if (i < 0 ? !trip.checkout : !stops[i].checkout) continue;
+    const { leave, check } = leaving(i);
+    if (!leave) continue;
+    const sweep = steps.find((s) => s.kind === 'sweep' && s.stop === stopId);
+    const checkout = steps.find((s) => s.kind === 'checkout' && s.stop === stopId);
+    if (sweep && sweep.at.getTime() >= (check ?? leave).at.getTime()) drop.add(sweep);
+    if (checkout && checkout.at.getTime() > leave.at.getTime()) drop.add(checkout);
+  }
+  return drop.size > 0 ? steps.filter((s) => !drop.has(s)) : steps;
+}
+
+/**
+ * Before 11 in the morning it's a real "Wake up" alarm. Later than that
+ * (an evening flight, or leaving the night before a 02:15 flight) nobody
+ * is asleep: it's a gentle "Get ready" instead of an alarm.
+ */
+function wakeStep(kind: StepKind, wake: Date, tz: string): TimelineStep {
+  const hour = Number(timeLabel(wake, tz).slice(0, 2));
+  const gentle = hour >= 11;
+  return { ...step(kind, gentle ? 'Get ready' : 'Wake up', wake, tz, { notify: true }), ...(gentle && { gentle: true }) };
 }
 
 function step(
@@ -101,7 +149,7 @@ export function flightSteps(f: FlightLeg): TimelineStep[] {
 
   return [
     step('pack', 'Pack your items', pack, tz, { notify: true, itemMoment: 'home' }),
-    step('wake', 'Wake up', wake, tz, { notify: true }),
+    wakeStep('wake', wake, tz),
     step('leaveCheck', 'Last check before you leave', leaveCheck, tz, {
       notify: true,
       itemMoment: 'home',
@@ -143,13 +191,26 @@ function landingSteps(f: FlightLeg, place: string): TimelineStep[] {
         ? `Ride to ${place}: about ${duration(onward)} with traffic, checked ${timeLabel(new Date(f.onwardTraffic.at), tz)}`
         : `Ride to ${place}: about ${duration(onward)}`,
     }),
-    // Half an hour to leave the plane and collect bags.
-    step('arrive', place === 'home' ? 'Home' : 'At the hotel', addMinutes(lands, EXIT_MINUTES + onward), tz),
+    // Off the plane, through immigration and out with the bags.
+    step('arrive', place === 'home' ? 'Home' : 'At the hotel', addMinutes(lands, exitMinutes(f) + onward), tz),
   ];
 }
 
-/** Time from landing to sitting in a car: off the plane, bags. */
+/** Time from landing to sitting in a car after a domestic flight: off the plane, bags. */
 export const EXIT_MINUTES = 30;
+
+/** After an international flight: immigration and customs too, often with a queue. */
+export const EXIT_MINUTES_INTERNATIONAL = 75;
+
+/**
+ * Time from landing to being out of the airport. The traveller's own
+ * figure if they set one; else longer when the journey lands from abroad
+ * (with a connection, immigration happened at the connecting airport).
+ */
+export function exitMinutes(f: Pick<FlightLeg, 'exitMinutes' | 'international' | 'connections'>): number {
+  if (f.exitMinutes !== undefined) return f.exitMinutes;
+  return f.international && !f.connections?.length ? EXIT_MINUTES_INTERNATIONAL : EXIT_MINUTES;
+}
 
 const duration = (m: number) => (m % 60 === 0 ? `${m / 60} h` : m > 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
 
@@ -160,7 +221,7 @@ const duration = (m: number) => (m % 60 === 0 ? `${m / 60} h` : m > 60 ? `${Math
 export function returnFlightSteps(f: FlightLeg): TimelineStep[] {
   const map: Record<string, { kind: StepKind; title: string }> = {
     pack: { kind: 'returnPack', title: 'Pack to go home' },
-    wake: { kind: 'returnWake', title: 'Wake up' },
+    wake: { kind: 'returnWake', title: '' },
     leaveCheck: { kind: 'returnLeaveCheck', title: 'Last check of the room' },
     leave: { kind: 'returnLeave', title: 'Leave for the airport' },
     airport: { kind: 'returnAirport', title: 'Arrive at the airport' },
@@ -171,6 +232,8 @@ export function returnFlightSteps(f: FlightLeg): TimelineStep[] {
   return flightSteps(f).map((s) => ({
     ...s,
     ...map[s.kind],
+    // Wake up or get ready, as the flight's own plan said.
+    ...(s.kind === 'wake' && { title: s.title }),
     ...(s.kind === 'land' && s.detail && { detail: s.detail.replace('the hotel', 'home') }),
     itemMoment: s.itemMoment ? 'checkout' : undefined,
     home: true,
@@ -187,7 +250,7 @@ export function stopSteps(stop: Stop): TimelineStep[] {
   const city = f?.destination ? (AIRPORTS[f.destination]?.city ?? f.destination) : undefined;
   const map: Record<string, { kind: StepKind; title: string }> = {
     pack: { kind: 'stopPack', title: city ? `Pack to move on to ${city}` : 'Pack to move on' },
-    wake: { kind: 'stopWake', title: 'Wake up' },
+    wake: { kind: 'stopWake', title: '' },
     leaveCheck: { kind: 'stopLeaveCheck', title: 'Last check of the room' },
     leave: { kind: 'stopLeave', title: 'Leave for the airport' },
     airport: { kind: 'stopAirport', title: 'Arrive at the airport' },
@@ -198,6 +261,7 @@ export function stopSteps(stop: Stop): TimelineStep[] {
     ? flightSteps(f).map((s) => ({
         ...s,
         ...map[s.kind],
+        ...(s.kind === 'wake' && { title: s.title }),
         ...(s.kind === 'bookRide' && { detail: s.detail?.replace('Leave at', 'Leave the hotel at') }),
         itemMoment: s.itemMoment ? ('checkout' as const) : undefined,
         stop: stop.id,
@@ -227,7 +291,7 @@ export function trainSteps(t: TrainLeg): TimelineStep[] {
   const seat = [t.travelClass, t.seat && `seat ${t.seat}`, t.pnr && `PNR ${t.pnr}`].filter(Boolean).join(' · ');
   const steps: TimelineStep[] = [
     step('stopPack', city ? `Pack to move on to ${city}` : 'Pack to move on', pack, tz, { notify: true, itemMoment: 'checkout' }),
-    step('stopWake', 'Wake up', wake, tz, { notify: true }),
+    wakeStep('stopWake', wake, tz),
     step('stopLeaveCheck', 'Last check of the room', leaveCheck, tz, { notify: true, itemMoment: 'checkout' }),
     step('stopLeave', 'Leave for the station', leave, tz, { notify: true, ...(t.from && { detail: stationLabel(t.from) }) }),
     step('stopAirport', 'At the station', station, tz, { detail: 'Check your coach and platform on the station board' }),
