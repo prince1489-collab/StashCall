@@ -42,13 +42,20 @@ function stayInSteps(c: HotelCheckout, stopId?: string, pinName?: string): Timel
  * the arrival says so, so nobody is stuck in the lobby with tired children.
  */
 function earlyArrival(steps: TimelineStep[]): TimelineStep[] {
-  const checkIn = steps.find((s) => s.kind === 'stayIn' && !s.stop);
-  const arrive = steps.find((s) => s.kind === 'arrive' && !s.home);
-  if (!checkIn || !arrive || arrive.at.getTime() >= checkIn.at.getTime()) return steps;
-  // Only on the same visit: a check-in days later is a different stay.
-  if (checkIn.at.getTime() - arrive.at.getTime() > 12 * 3600_000) return steps;
-  const note = `Check-in from ${checkIn.localTime}: ask for early check-in, or leave the bags`;
-  return steps.map((s) => (s === arrive ? { ...s, detail: s.detail ? `${s.detail} · ${note}` : note } : s));
+  const notes = new Map<TimelineStep, string>();
+  // Each stay against its own arrival: the first stay has no stop, later ones share the stop's id.
+  for (const checkIn of steps.filter((s) => s.kind === 'stayIn')) {
+    const arrive = steps.find((s) => s.kind === 'arrive' && !s.home && s.stop === checkIn.stop);
+    if (!arrive || arrive.at.getTime() >= checkIn.at.getTime()) continue;
+    // Only on the same visit: a check-in days later is a different stay.
+    if (checkIn.at.getTime() - arrive.at.getTime() > 12 * 3600_000) continue;
+    notes.set(arrive, `Check-in from ${checkIn.localTime}: ask for early check-in, or leave the bags`);
+  }
+  if (!notes.size) return steps;
+  return steps.map((s) => {
+    const note = notes.get(s);
+    return note ? { ...s, detail: s.detail ? `${s.detail} · ${note}` : note } : s;
+  });
 }
 
 /**
