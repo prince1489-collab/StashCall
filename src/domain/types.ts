@@ -52,7 +52,7 @@ export interface TravelStatus {
   at: string;
 }
 
-export type StatusStep = 'left' | 'airport' | 'landed' | 'arrived';
+export type StatusStep = 'left' | 'airport' | 'security' | 'boarded' | 'landed' | 'arrived';
 
 /** Friendlier name for the same thing: the household's people. */
 export type Person = Owner;

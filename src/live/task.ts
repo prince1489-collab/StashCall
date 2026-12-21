@@ -3,13 +3,15 @@ import * as TaskManager from 'expo-task-manager';
 
 import { refreshTravelDayNotice } from '../reminders/ongoing';
 import { refreshWidget } from '../widget/refresh';
-import { planAllReminders } from '../reminders/plan';
+import { planAllReminders, reminderTripIds } from '../reminders/plan';
 import { syncReminders } from '../reminders/schedule';
 import { loadData, saveData } from '../storage/store';
 import type { AppData } from '../storage/store';
 import { fetchDrive, fetchFlight } from './api';
 import { flightNews, tell } from './news';
 import { checkNow } from './watch';
+import { checkFollowing } from '../follow/watch';
+import { fetchFollowed } from '../follow/api';
 
 /**
  * Live flight and traffic checks while StashCall is closed. Android runs
@@ -23,6 +25,7 @@ import { checkNow } from './watch';
  */
 export const TASK = 'stashcall-live-watch';
 const API = { flight: fetchFlight, drive: fetchDrive };
+const FOLLOW_API = { ...API, followed: fetchFollowed };
 
 /** The open app, while it's running: its own check, and how to apply results to its data. */
 export interface Foreground {
@@ -51,7 +54,10 @@ TaskManager.defineTask(TASK, async () => {
       // The app isn't running: work from what's saved, then save it back.
       const now = new Date();
       const before = await loadData();
-      const r = await checkNow(before, now, API);
+      const own = await checkNow(before, now, API);
+      // Trips this phone follows, to collect someone, in the same round.
+      const fol = await checkFollowing(own.patch(before), now, FOLLOW_API);
+      const r = { checked: own.checked || fol.checked, patch: (d: AppData) => fol.patch(own.patch(d)), alerts: [...own.alerts, ...fol.alerts] };
       // The app opened while this check waited on the network: hand the
       // results to it, so its data and reminders take them in and nothing
       // it holds overwrites them.
@@ -64,7 +70,7 @@ TaskManager.defineTask(TASK, async () => {
         const after = r.patch(await loadData());
         await saveData(after);
         await tell([...flightNews(before, after, now), ...r.alerts]);
-        await syncReminders(planAllReminders(after, now), after.trips.map((t) => t.id));
+        await syncReminders(planAllReminders(after, now), reminderTripIds(after));
       }
     }
     // The travel-day notification and widget move on to the next step even when nothing

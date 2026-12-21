@@ -3,7 +3,8 @@ import { useCallback, useState } from 'react';
 import { Alert, BackHandler, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
 import { liveLine, livePlan } from '../../domain/live';
-import { zonedToInstant } from '../../domain/time';
+import { timeLabel, zonedToInstant } from '../../domain/time';
+import { followedPlan, pickupPlan } from '../../domain/follow';
 import { isGoing, travellers, tripFor } from '../../domain/people';
 import { withTraffic } from '../../domain/traffic';
 import { tripChecklistText } from '../../domain/shareText';
@@ -24,6 +25,7 @@ import { PrimaryButton, deviceZone, formatLocalDate } from '../../ui/Form';
 import { BoardingPasses } from '../../ui/BoardingPasses';
 import { JourneyRides, stepAction } from '../../ui/RideLinks';
 import { FamilyStatus } from '../../ui/FamilyStatus';
+import { FollowShare } from '../../ui/FollowShare';
 import { Tickets } from '../../ui/Tickets';
 import { Timeline } from '../../ui/Timeline';
 import { TrainJourney } from '../../ui/TrainJourney';
@@ -34,7 +36,8 @@ export default function TripScreen() {
   const { data, currentTrip, viewingId, ready } = useAppData();
   if (!ready) return null;
   // The tab opens on the list of trips, even with just one. Tap one to open it.
-  if (data.trips.length > 0 && !viewingId) return <TripList />;
+  // Someone following another family's trip, with none of their own, still gets the list.
+  if ((data.trips.length > 0 || (data.following?.length ?? 0) > 0) && !viewingId) return <TripList />;
 
   if (!currentTrip) {
     return (
@@ -131,7 +134,44 @@ function TripList() {
       {showOthers
         ? others.map((t) => <TripRow key={t.id} trip={t} meta={meta(t)} who={goingNames(t, data.owners)} onPress={() => viewTrip(t.id)} past />)
         : null}
+      <Following />
     </ScrollView>
+  );
+}
+
+/** Other families' trips this phone follows, and a way to follow one. */
+function Following() {
+  const { data } = useAppData();
+  const now = useNow();
+  const following = data.following ?? [];
+  const year = now.getFullYear();
+  return (
+    <>
+      {following.length > 0 ? <Text style={styles.listHeading}>Trips you follow</Text> : null}
+      {following.map((f) => {
+        const p = f.pickup ? pickupPlan(f, now) : undefined;
+        const plan = followedPlan(f);
+        const meta = [formatTripDays(plan, year), plan.flight ? route(plan.flight) : undefined].filter(Boolean).join(' · ');
+        const who = f.gone
+          ? 'No longer shared'
+          : p && !p.landed && p.leave.getTime() - now.getTime() < 24 * 3600_000
+            ? `Leave home at ${timeLabel(p.leave, p.zone)} to collect them`
+            : f.people.filter((x) => !x.child).map((x) => x.name).join(', ');
+        return (
+          <TripRow
+            key={f.code}
+            trip={f.trip}
+            meta={meta}
+            who={who}
+            onPress={() => router.push({ pathname: '/followed', params: { code: f.code } })}
+            past={f.gone}
+          />
+        );
+      })}
+      <Text style={styles.pastToggle} onPress={() => router.push('/follow')} accessibilityRole="button">
+        Follow someone's trip ›
+      </Text>
+    </>
   );
 }
 
@@ -207,6 +247,7 @@ function TripDetail({ trip }: { trip: Trip }) {
         </Text>
       </View>
       <SharedWith trip={trip} />
+      <FollowShare trip={trip} />
       <FamilyStatus trip={trip} now={now} />
       {going.length > 1 ? (
         <View style={styles.plans}>
