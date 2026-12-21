@@ -150,3 +150,11 @@ describe('checking followed trips', () => {
     expect(soon.checked).toBe(false);
   });
 });
+
+describe('review fixes', () => {
+  it('keeps the leave alarm after landing when leaving comes after touchdown', () => {
+    const f = { ...followed, live: { [KEY]: live({ status: 'landed', checkedAt: '2027-01-07T05:50:00Z', lands: '2027-01-07T05:45:00Z' }) } };
+    const [r] = followReminders([f], new Date('2027-01-07T05:50:00Z'));
+    expect(r.at.toISOString()).toBe('2027-01-07T06:00:00.000Z');
+  });
+});

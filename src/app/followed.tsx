@@ -25,6 +25,15 @@ const mins = (m: number) => (m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} h` 
 
 const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
+/** "6 people with 2 children: a big car or two, and child seats." Only when it matters. */
+function party(people: Person[]): string | undefined {
+  const kids = people.filter((p) => p.child).length;
+  if (people.length < 5 && kids === 0) return undefined;
+  const who = `${people.length} ${people.length === 1 ? 'person' : 'people'}${kids ? ` with ${kids} ${kids === 1 ? 'child' : 'children'}` : ''}`;
+  const car = people.length >= 5 ? 'a big car or two, plus room for the bags' : 'room for the bags';
+  return `${who}: ${car}${kids ? ', and child seats' : ''}.`;
+}
+
 /**
  * A trip this phone follows: when to leave to collect them, where everyone
  * is, and each flight with its live status. Read only: it's their trip.
@@ -96,12 +105,13 @@ export default function Followed() {
           </Text>
           <Text style={styles.cardText}>{[pickup.flight, pickup.where].filter(Boolean).join(' · ')}</Text>
           <Text style={styles.cardText}>Out of the airport around {timeLabel(pickup.out, pickup.zone)}</Text>
-          {!pickup.landed ? (
+          {pickup.leave.getTime() > now.getTime() ? (
             <Text style={styles.cardStrong}>
               Leave home at {timeLabel(pickup.leave, pickup.zone)}{' '}
               {pickup.liveDrive ? `(${mins(pickup.driveMinutes)} drive with traffic)` : `(about ${mins(pickup.driveMinutes)} drive)`}
             </Text>
           ) : null}
+          {party(people) ? <Text style={styles.cardText}>{party(people)}</Text> : null}
           {!data.home ? (
             <Text style={styles.cardLink} onPress={() => router.push({ pathname: '/place', params: { kind: 'home' } })} accessibilityRole="button">
               Add your home's pin for live traffic ›

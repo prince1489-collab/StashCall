@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { DEFAULTS } from '../../domain/defaults';
+import { DEFAULTS, withChildrenTime } from '../../domain/defaults';
 import { savedItems } from '../../domain/household';
 import { setPersonFlights, travellers, tripFor } from '../../domain/people';
 import { addTickets } from '../../domain/tickets';
@@ -576,16 +576,18 @@ export default function EditTrip() {
       return;
     }
     if (stopsUnset.length > 0) return stopsZoneAlert();
+    // A new trip with small children going: longer to get ready.
+    const kids = !existing && data.owners.some((p) => p.child && going.includes(p.id));
     const trip: Trip = {
       // Keep everything else the trip holds (insurance and visa answers,
       // document photos, visa expiry); the fields below are what this form edits.
       ...existing,
       id: existing?.id ?? newId(),
       name: name.trim() || 'My trip',
-      flight: draft.flight,
+      flight: withChildrenTime(draft.flight, kids),
       checkout: draft.checkout,
-      stops: draft.stops,
-      returnFlight: draft.returnFlight,
+      stops: kids ? draft.stops?.map((s) => (s.flight ? { ...s, flight: withChildrenTime(s.flight, true) } : s)) : draft.stops,
+      returnFlight: withChildrenTime(draft.returnFlight, kids),
       entryCountries: entryCountries.length > 0 ? entryCountries : undefined,
       // A new trip starts with every saved item; the Items tab can take some off.
       itemIds: existing?.itemIds ?? savedItems(data.items).map((i) => i.id),
@@ -838,6 +840,7 @@ export default function EditTrip() {
                 max={180}
               />
             </FoldedRows>
+            <StayDetails c={checkout} startDay={(hasFlight ? (flight.lands ?? flight.departure) : checkout.checkout).slice(0, 10)} onChange={setC} />
           </>
         ) : null}
       </Section>
@@ -1040,6 +1043,7 @@ function StopSection({
               max={180}
             />
           </FoldedRows>
+          <StayDetails c={c} startDay={(f?.lands ?? f?.departure ?? stop.train?.departure ?? c.checkout).slice(0, 10)} onChange={setC} />
         </>
       ) : null}
       {!f ? (
@@ -1193,6 +1197,7 @@ const styles = StyleSheet.create({
   addStop: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.s, marginTop: space.s },
   addStopHint: { fontSize: 13, color: colors.muted, marginBottom: space.l },
   removeStop: { fontSize: 15, color: colors.danger, fontWeight: '600', paddingHorizontal: space.l, paddingVertical: space.m },
+  stayNotes: { fontSize: 15, color: colors.text, paddingHorizontal: space.l, paddingVertical: space.m, minHeight: 44 },
   addLanding: { fontSize: 15, color: colors.accent, fontWeight: "600", paddingHorizontal: space.l, paddingVertical: space.m },
   connections: { paddingHorizontal: space.l, paddingBottom: space.m, gap: space.s },
   connection: { flexDirection: 'row', alignItems: 'center', gap: space.m },
@@ -1229,6 +1234,38 @@ const styles = StyleSheet.create({
   warn: { color: colors.warn, marginBottom: space.s },
   delete: { color: colors.danger, textAlign: 'center', fontSize: 16, marginTop: space.xl, padding: space.s },
 });
+
+/**
+ * When you can check in, and what you'll want on arrival: the address, the
+ * host's number, the door code. Both optional; an Airbnb usually needs them.
+ */
+function StayDetails({ c, startDay, onChange }: { c: HotelCheckout; startDay: string; onChange: (patch: Partial<HotelCheckout>) => void }) {
+  return (
+    <>
+      {c.checkIn ? (
+        <>
+          <DateTimeRow label="Check-in from" hint="Hotel time" value={c.checkIn} onChange={(checkIn) => onChange({ checkIn })} />
+          <Text style={styles.addLanding} onPress={() => onChange({ checkIn: undefined })} accessibilityRole="button">
+            Remove check-in time
+          </Text>
+        </>
+      ) : (
+        <Text style={styles.addLanding} onPress={() => onChange({ checkIn: `${startDay}T14:00` })} accessibilityRole="button">
+          + Check-in time, so arriving early is planned for
+        </Text>
+      )}
+      <TextInput
+        value={c.notes ?? ''}
+        onChangeText={(notes) => onChange({ notes: notes || undefined })}
+        placeholder="Notes: address, host's number, door code"
+        placeholderTextColor={colors.muted}
+        style={styles.stayNotes}
+        accessibilityLabel="Stay notes"
+        multiline
+      />
+    </>
+  );
+}
 
 /**
  * When the journey lands, and how long from that airport to the hotel or

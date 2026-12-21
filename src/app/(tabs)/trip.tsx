@@ -46,6 +46,9 @@ export default function TripScreen() {
         <Text style={styles.emptyTitle}>No trips yet</Text>
         <Text style={styles.emptyText}>Add a booking screenshot or your flight number. StashCall plans the day backwards from take-off.</Text>
         <PrimaryButton label="Add your first trip" onPress={() => router.push({ pathname: '/trip/edit', params: { new: '1' } })} />
+        <Text style={styles.pastToggle} onPress={() => router.push('/follow')} accessibilityRole="button">
+          Got a code to follow someone's trip?
+        </Text>
       </View>
     );
   }
@@ -323,6 +326,9 @@ function TripDetail({ trip }: { trip: Trip }) {
 /** "Staying at": a hotel's pin, the trip's first or a further stop's. */
 function StayRow({ trip, stopId, label = 'Staying at' }: { trip: Trip; stopId?: string; label?: string }) {
   const stay = stopId ? trip.stops?.find((s) => s.id === stopId)?.stay : trip.stay;
+  const c = stopId ? trip.stops?.find((s) => s.id === stopId)?.checkout : trip.checkout;
+  // Check-in time and notes (address, host's number, door code), for arriving.
+  const extra = [c?.checkIn && `Check-in from ${c.checkIn.slice(11, 16)}`, c?.notes?.trim()].filter(Boolean).join('\n');
   return (
     <Pressable
       style={styles.stay}
@@ -334,6 +340,11 @@ function StayRow({ trip, stopId, label = 'Staying at' }: { trip: Trip; stopId?: 
         <Text style={[styles.stayName, !stay && styles.stayAdd]}>
           {stay ? stay.name || 'Pin added' : 'Add the hotel’s pin, so Uber and your driver know where to go'}
         </Text>
+        {extra ? (
+          <Text style={styles.stayNotes} selectable>
+            {extra}
+          </Text>
+        ) : null}
       </View>
       <Text style={styles.chevron}>›</Text>
     </Pressable>
@@ -557,6 +568,7 @@ const styles = StyleSheet.create({
   pastToggle: { fontSize: 15, color: colors.accent, fontWeight: '600', paddingVertical: space.m, marginTop: space.s },
   plans: { marginTop: space.m, gap: space.s },
   planChips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
+  stayNotes: { fontSize: 14, color: colors.muted, marginTop: 4, lineHeight: 20 },
   sectionHeading: { fontSize: 12, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.muted, marginTop: space.xl, marginBottom: space.xs },
   journey: { backgroundColor: colors.card, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: space.l, marginTop: space.m, gap: 6 },
   journeyLead: { backgroundColor: colors.accent, borderColor: colors.accent },

@@ -82,7 +82,7 @@ describe('evening and night flights', () => {
 describe('getting out of the airport', () => {
   it('allows longer after an international flight, and can be changed', () => {
     expect(exitMinutes(out)).toBe(75);
-    expect(exitMinutes({ ...out, international: false })).toBe(30);
+    expect(exitMinutes({ ...out, international: false, airport: 'DEL' })).toBe(30);
     expect(exitMinutes({ ...out, exitMinutes: 90 })).toBe(90);
     const arrive = buildTimeline({ flight: out }).find((s) => s.kind === 'arrive')!;
     expect(arrive.localTime).toBe('13:30'); // 11:15 + 75 min + 1 h to the hotel

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { addPresets, savedItems, setOnCurrentTrip } from '../../domain/household';
-import { PRESET_ITEMS } from '../../domain/presets';
+import { presetsFor } from '../../domain/presets';
 import { newId } from '../../storage/store';
 import { useAppData } from '../../state/AppData';
 import { PrimaryButton, Section, styles as formStyles, switchColors } from '../../ui/Form';
@@ -17,7 +17,7 @@ export default function Items() {
   if (!ready) return null;
 
   const savedPresets = new Set(data.items.map((i) => i.presetId));
-  const remaining = PRESET_ITEMS.filter((p) => !savedPresets.has(p.id));
+  const remaining = presetsFor(data.owners.some((o) => o.child)).filter((p) => !savedPresets.has(p.id));
   const firstRun = data.items.length === 0;
   const presetsOpen = firstRun || showPresets;
 

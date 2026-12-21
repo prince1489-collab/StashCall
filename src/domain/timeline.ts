@@ -16,13 +16,39 @@ const CONNECTION_REMIND_MINUTES = 90;
  * flagged `estimate: true` so the UI can label it and the user can adjust
  * the assumptions behind it.
  */
-export function buildTimeline(trip: Pick<Trip, 'flight' | 'checkout' | 'returnFlight' | 'stops'>): TimelineStep[] {
+export function buildTimeline(trip: Pick<Trip, 'flight' | 'checkout' | 'returnFlight' | 'stops'> & Partial<Pick<Trip, 'stay'>>): TimelineStep[] {
   const steps: TimelineStep[] = [];
   if (trip.flight) steps.push(...flightSteps(trip.flight));
-  if (trip.checkout) steps.push(...checkoutSteps(trip.checkout));
+  if (trip.checkout) steps.push(...checkoutSteps(trip.checkout), ...stayInSteps(trip.checkout, undefined, trip.stay?.name));
   for (const stop of trip.stops ?? []) steps.push(...stopSteps(stop));
   if (trip.returnFlight) steps.push(...returnFlightSteps(trip.returnFlight));
-  return dropCheckoutsAfterLeaving(trip, steps).sort((a, b) => a.at.getTime() - b.at.getTime());
+  return earlyArrival(dropCheckoutsAfterLeaving(trip, steps)).sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/** "Check in at the Airbnb", when the stay says when you can, with its notes. */
+function stayInSteps(c: HotelCheckout, stopId?: string, pinName?: string): TimelineStep[] {
+  if (!c.checkIn) return [];
+  const at = zonedToInstant(c.checkIn, c.timeZone);
+  const name = c.hotelName?.trim() || pinName?.trim();
+  const s = step('stayIn', name ? `Check in at ${name}` : 'Check in', at, c.timeZone, {
+    estimate: false,
+    ...(c.notes?.trim() && { detail: c.notes.trim().split('\n')[0] }),
+  });
+  return [stopId ? { ...s, stop: stopId } : s];
+}
+
+/**
+ * Landing at 11:15 and at the hotel by 13:30, but check-in is from 15:00:
+ * the arrival says so, so nobody is stuck in the lobby with tired children.
+ */
+function earlyArrival(steps: TimelineStep[]): TimelineStep[] {
+  const checkIn = steps.find((s) => s.kind === 'stayIn' && !s.stop);
+  const arrive = steps.find((s) => s.kind === 'arrive' && !s.home);
+  if (!checkIn || !arrive || arrive.at.getTime() >= checkIn.at.getTime()) return steps;
+  // Only on the same visit: a check-in days later is a different stay.
+  if (checkIn.at.getTime() - arrive.at.getTime() > 12 * 3600_000) return steps;
+  const note = `Check-in from ${checkIn.localTime}: ask for early check-in, or leave the bags`;
+  return steps.map((s) => (s === arrive ? { ...s, detail: s.detail ? `${s.detail} · ${note}` : note } : s));
 }
 
 /**
@@ -204,12 +230,19 @@ export const EXIT_MINUTES_INTERNATIONAL = 75;
 
 /**
  * Time from landing to being out of the airport. The traveller's own
- * figure if they set one; else longer when the journey lands from abroad
- * (with a connection, immigration happened at the connecting airport).
+ * figure if they set one; else longer when the journey's last flight lands
+ * from another country (immigration), judged from its airports. London to
+ * Mumbai through Dubai still lands from abroad; Delhi to Pantnagar after
+ * flying in from London doesn't (immigration was in Delhi).
  */
-export function exitMinutes(f: Pick<FlightLeg, 'exitMinutes' | 'international' | 'connections'>): number {
+export function exitMinutes(f: Pick<FlightLeg, 'exitMinutes' | 'international' | 'connections' | 'airport' | 'destination'>): number {
   if (f.exitMinutes !== undefined) return f.exitMinutes;
-  return f.international && !f.connections?.length ? EXIT_MINUTES_INTERNATIONAL : EXIT_MINUTES;
+  const conns = f.connections ?? [];
+  const from = conns.length > 0 ? conns[conns.length - 1].airport : f.airport;
+  const a = from ? AIRPORTS[from]?.country : undefined;
+  const b = f.destination ? AIRPORTS[f.destination]?.country : undefined;
+  const abroad = a && b ? a !== b : f.international && conns.length === 0;
+  return abroad ? EXIT_MINUTES_INTERNATIONAL : EXIT_MINUTES;
 }
 
 const duration = (m: number) => (m % 60 === 0 ? `${m / 60} h` : m > 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
@@ -268,7 +301,7 @@ export function stopSteps(stop: Stop): TimelineStep[] {
       }))
     : [];
   const train = !f && stop.train?.number && stop.train.departure ? trainSteps(stop.train).map((s) => ({ ...s, stop: stop.id })) : [];
-  const checkout = stop.checkout ? checkoutSteps(stop.checkout).map((s) => ({ ...s, stop: stop.id })) : [];
+  const checkout = stop.checkout ? [...checkoutSteps(stop.checkout).map((s) => ({ ...s, stop: stop.id })), ...stayInSteps(stop.checkout, stop.id, stop.stay?.name)] : [];
   return [...flight, ...train, ...checkout];
 }
 

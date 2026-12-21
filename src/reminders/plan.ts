@@ -355,7 +355,9 @@ function visaText(t: PrepTask): { title: string; body: string } {
     const where = apply?.url ? ` at ${apply.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '')}` : '';
     const takes = apply?.takes ? ` It takes ${apply.takes.toLowerCase()}.` : '';
     const who = c.names.length > 0 && (t.entry?.checks.length ?? 0) > 1 ? ` for ${c.names.join(' and ')}` : '';
-    return { title: `Get your ${what(c)}`, body: `Apply${who}${where}.${takes} Open StashCall for the link and tick it off once you have it.` };
+    // A family needs one each: children and babies too.
+    const each = c.names.length > 1 ? ` One each for all ${c.names.length}, children and babies too.` : '';
+    return { title: `Get your ${what(c)}`, body: `Apply${who}${where}.${each}${takes} Open StashCall for the link and tick it off once you have it.` };
   }
   return {
     title: 'Visas to sort for your trip',

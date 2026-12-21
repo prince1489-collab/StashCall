@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput } fro
 import { cleanCode } from '../domain/follow';
 import type { FollowedTrip } from '../domain/follow';
 import { fetchFollowed } from '../follow/api';
+import { useReminders } from '../reminders/Reminders';
 import { useAppData } from '../state/AppData';
 import { PrimaryButton, Section, SwitchRow } from '../ui/Form';
 import { colors, fonts, space } from '../ui/theme';
@@ -16,6 +17,7 @@ import { colors, fonts, space } from '../ui/theme';
  */
 export default function Follow() {
   const { data, update } = useAppData();
+  const { askPermission } = useReminders();
   const params = useLocalSearchParams<{ code?: string }>();
   const [code, setCode] = useState(params.code ?? '');
   const [pickup, setPickup] = useState(true);
@@ -41,6 +43,13 @@ export default function Follow() {
       }
       const entry: FollowedTrip = { code: c, trip: got.trip, people: got.people, fetchedAt: new Date().toISOString(), pickup };
       await update((d) => ({ ...d, following: [...(d.following ?? []).filter((f) => f.code !== c), entry] }));
+      // Updates and the leave alarm are notifications: ask now, while it's clear why.
+      const perm = await askPermission().catch(() => 'denied' as const);
+      if (perm !== 'granted')
+        Alert.alert(
+          'Notifications are off',
+          "You'll see their updates when you open StashCall, but no alerts or leave-home alarm. Turn on notifications for StashCall in your phone's settings.",
+        );
       router.replace({ pathname: '/followed', params: { code: c } });
     } finally {
       setBusy(false);
