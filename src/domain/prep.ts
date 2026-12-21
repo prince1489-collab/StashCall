@@ -2,7 +2,7 @@ import type { AppData } from '../storage/store';
 import { DEFAULTS } from './defaults';
 import { entryStatus, needsApplying, tripEntry } from './entry';
 import type { TripEntry } from './entry';
-import { firstPassport } from './people';
+import { firstPassport, isGoing, travellers } from './people';
 import { addMinutes, instantToZoned, zonedToInstant } from './time';
 import type { InsuranceCover, Item, LocalDate, Ticket, LocalDateTime, PrepKind, PrepStatus, Trip } from './types';
 
@@ -35,6 +35,10 @@ export interface PrepTask {
   months?: number;
   /** For the passport task: the months count from the end of the trip. */
   fromLeaving?: boolean;
+  /** For the passport task: the passport is kept on its owner's phone, so there's no date here. */
+  private?: boolean;
+  /** For the passport task: people going who haven't added theirs on their own phone yet. */
+  waiting?: string[];
   /** For the visa task: the countries, passports and checked rules. */
   entry?: TripEntry;
   /** When the reminders for an open task go off, in time order. */
@@ -204,21 +208,31 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
     const needBy = (r: PassportRule) => (dates ? (r.months === 0 ? dates.end : addMonths(r.fromLeaving ? dates.end : dates.start, r.months)) : '');
     const strictest = rules.reduce((a, b) => (needBy(b) > needBy(a) ? b : a));
     const { months, fromLeaving } = strictest;
-    const short = !!expires && !!dates && expires < needBy(strictest);
+    const dateShort = !!expires && !!dates && expires < needBy(strictest);
+    // People who keep their passport on their own phone send only a verdict
+    // for each trip. One that's too short comes first: there's no date to compare.
+    const going = travellers(trip, prefs.owners ?? []);
+    const theirs = going.filter((p) => p.passportPrivate && !p.passportExpires);
+    const privateShort = theirs.find((p) => p.passportChecks?.[trip.id] === 'short');
+    const privateOk = theirs.filter((p) => p.passportChecks?.[trip.id] === 'ok');
+    const waiting = theirs.filter((p) => !p.passportChecks?.[trip.id]).map((p) => p.name);
+    const short = dateShort || !!privateShort;
+    const key = privateShort ? `${privateShort.id}:short` : passportKey(first);
     // An answer covers the passport it was given for. If someone else's now
     // runs out first (a new traveller, a new date), ask again.
-    const answered = trip.passportCheckedFor === undefined || trip.passportCheckedFor === passportKey(first)
-      ? trip.prep?.passport
-      : undefined;
-    const status: PrepTask['status'] = answered ?? (expires && !short ? 'covered' : 'todo');
+    const answered = trip.passportCheckedFor === undefined || trip.passportCheckedFor === key ? trip.prep?.passport : undefined;
+    // Fine when the dates here are, or when everyone's own phone says so.
+    const known = !!expires || (privateOk.length > 0 && privateOk.length === going.length);
+    const status: PrepTask['status'] = answered ?? (known && !short ? 'covered' : 'todo');
     tasks.push(
       task('passport', 'Passport', status, {
-        date: expires,
-        whose: first?.name,
-        whoseId: first?.personId,
+        ...(privateShort
+          ? { whose: privateShort.name, whoseId: privateShort.id, private: true }
+          : { date: expires, whose: first?.name, whoseId: first?.personId }),
         months,
         ...(fromLeaving && { fromLeaving }),
         ...(short && { problem: 'passportShort' as const }),
+        ...(waiting.length > 0 && { waiting }),
         // Only nag when we know there's a problem; an unknown date just shows on the card.
         ...(!short && { remindAt: [] }),
       }),
@@ -246,6 +260,23 @@ interface PassportRule {
 }
 
 /** Which passport an answer was about: whose, and its date. */
+/**
+ * For this phone's person, whose passport date stays here: for each trip
+ * they're on, whether it's valid long enough. Shared instead of the date.
+ */
+export function myPassportChecks(data: Pick<AppData, 'trips' | 'owners' | 'meId'> & PrepPrefs): Record<string, 'ok' | 'short'> | undefined {
+  const me = data.owners.find((p) => p.id === data.meId);
+  if (!me?.passportExpires) return undefined;
+  const out: Record<string, 'ok' | 'short'> = {};
+  for (const trip of data.trips) {
+    if (!isGoing(trip, me.id)) continue;
+    const alone = { ...trip, travellerIds: [me.id], prep: undefined, passportCheckedFor: undefined };
+    const t = prepTasks(alone, { ...data, owners: [me] }).find((x) => x.kind === 'passport');
+    if (t?.date) out[trip.id] = t.problem === 'passportShort' ? 'short' : 'ok';
+  }
+  return out;
+}
+
 function passportKey(first: { date: LocalDate; personId?: string } | undefined): string {
   return first ? `${first.personId ?? 'household'}:${first.date}` : 'none';
 }

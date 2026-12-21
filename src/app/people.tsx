@@ -1,10 +1,11 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { passportName } from '../domain/countries';
 import { goingChoices, namesOf, removeGroup, saveGroup } from '../domain/groups';
 import type { TravelGroup } from '../domain/groups';
-import { addPerson, removePerson, updatePerson } from '../domain/people';
+import { addPerson, passportIsTheirs, removePerson, updatePerson } from '../domain/people';
 import { shortDate } from '../domain/prep';
 import type { Person } from '../domain/types';
 import { useAppData } from '../state/AppData';
@@ -17,10 +18,19 @@ import { colors, fonts, space } from '../ui/theme';
  * The household's people. Items can belong to them, each trip says who is
  * going, and each person keeps their own passport date.
  */
+/** What this phone knows about a passport kept on someone else's phone. */
+function passportStatus(p: Person): string {
+  const checks = Object.values(p.passportChecks ?? {});
+  if (!p.passportChecks && !p.passportExpires) return 'Passport not added yet';
+  if (checks.includes('short')) return 'Passport: check it before a trip';
+  return 'Passport added ✓';
+}
+
 export default function People() {
   const { data, update } = useAppData();
+  const { open: openParam } = useLocalSearchParams<{ open?: string }>();
   const [name, setName] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(openParam ?? null);
   const [passportFor, setPassportFor] = useState<Person | null>(null);
 
   const add = async () => {
@@ -64,12 +74,15 @@ export default function People() {
       {data.owners.map((p) => {
         const open = openId === p.id;
         const me = data.meId === p.id;
+        // Adults with their own phone add their passport there, and only they see it.
+        const theirs = passportIsTheirs(p, data.meId);
         const meta = [
           me ? 'You' : null,
           p.fullName && p.fullName !== p.name ? p.fullName : null,
           p.child ? 'Child' : null,
-          p.passportCountry ? passportName(p.passportCountry) : null,
-          p.passportExpires ? `Passport to ${shortDate(p.passportExpires)}` : null,
+          ...(theirs
+            ? [passportStatus(p)]
+            : [p.passportCountry ? passportName(p.passportCountry) : null, p.passportExpires ? `Passport to ${shortDate(p.passportExpires)}` : null]),
         ]
           .filter(Boolean)
           .join(' · ');
@@ -100,24 +113,35 @@ export default function People() {
                   value={!!p.child}
                   onChange={(v) => update((d) => updatePerson(d, p.id, { child: v }))}
                 />
-                <Text
-                  style={styles.link}
-                  onPress={() => pickDate(p.passportExpires, (date) => update((d) => updatePerson(d, p.id, { passportExpires: date })))}
-                  accessibilityRole="button"
-                >
-                  Passport expires: {p.passportExpires ? shortDate(p.passportExpires) : 'Add date'}
-                </Text>
-                <Text style={styles.link} onPress={() => setPassportFor(p)} accessibilityRole="button">
-                  Passport: {p.passportCountry ? passportName(p.passportCountry) : 'Add country'}
-                </Text>
-                {p.passportCountry && p.passportCountry !== 'IN' ? (
-                  <SwitchRow
-                    label="Has an OCI card"
-                    hint="Overseas Citizen of India: no visa needed for India."
-                    value={!!p.oci}
-                    onChange={(v) => update((d) => updatePerson(d, p.id, { oci: v || undefined }))}
-                  />
-                ) : null}
+                {theirs ? (
+                  <Text style={styles.hint}>
+                    {p.name} adds their passport on their own phone, and only they see it. You see whether it's valid long enough for each trip.
+                  </Text>
+                ) : (
+                  <>
+                  <Text
+                    style={styles.link}
+                    onPress={() => pickDate(p.passportExpires, (date) => update((d) => updatePerson(d, p.id, { passportExpires: date })))}
+                    accessibilityRole="button"
+                  >
+                    Passport expires: {p.passportExpires ? shortDate(p.passportExpires) : 'Add date'}
+                  </Text>
+                  <Text style={styles.link} onPress={() => setPassportFor(p)} accessibilityRole="button">
+                    Passport: {p.passportCountry ? passportName(p.passportCountry) : 'Add country'}
+                  </Text>
+                  {p.passportCountry && p.passportCountry !== 'IN' ? (
+                    <SwitchRow
+                      label="Has an OCI card"
+                      hint="Overseas Citizen of India: no visa needed for India."
+                      value={!!p.oci}
+                      onChange={(v) => update((d) => updatePerson(d, p.id, { oci: v || undefined }))}
+                    />
+                  ) : null}
+                  {me && data.owners.some((o) => o.ownPhone && o.id !== p.id) ? (
+                    <Text style={styles.hint}>Your passport date stays on this phone. The others only see whether it's valid long enough.</Text>
+                  ) : null}
+                  </>
+                )}
                 <Text style={[styles.link, { color: colors.danger }]} onPress={() => remove(p)} accessibilityRole="button">
                   Remove {p.name}
                 </Text>

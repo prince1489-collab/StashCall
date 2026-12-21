@@ -3,11 +3,12 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { addPresets, savedItems, setOnCurrentTrip } from '../../domain/household';
+import { packers } from '../../domain/people';
 import { presetsFor } from '../../domain/presets';
 import { newId } from '../../storage/store';
 import { useAppData } from '../../state/AppData';
 import { PrimaryButton, Section, styles as formStyles, switchColors } from '../../ui/Form';
-import { ItemRow, MOMENT_LABEL, itemIcon } from '../../ui/ItemRow';
+import { ItemRow, MOMENT_LABEL, itemIcon, packerText } from '../../ui/ItemRow';
 import { colors, fonts, space } from '../../ui/theme';
 
 export default function Items() {
@@ -105,12 +106,18 @@ export default function Items() {
               Travelling with others? Add people
             </Text>
           ) : null}
+          {currentTrip && packers(data.owners).length > 1 ? (
+            <Text style={[styles.addLink, styles.split]} onPress={() => router.push('/packing')} accessibilityRole="button">
+              Split the packing ›
+            </Text>
+          ) : null}
           <Section>
             {saved.map((item) => (
               <ItemRow
                 key={item.id}
                 item={item}
                 owner={ownerOf(item.ownerId)}
+                packer={packerText(item, data.owners, data.meId)}
                 onPress={() => router.push({ pathname: '/item/edit', params: { id: item.id } })}
                 right={
                   currentTrip ? (
@@ -154,6 +161,7 @@ export default function Items() {
                       key={item.id}
                       item={item}
                       owner={ownerOf(item.ownerId)}
+                      packer={packerText(item, data.owners, data.meId)}
                       onPress={() => router.push({ pathname: '/item/edit', params: { id: item.id } })}
                     />
                   ))}
@@ -173,6 +181,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 26, fontFamily: fonts.display, color: colors.text },
   subtitle: { fontSize: 18, fontFamily: fonts.bold, color: colors.text, flex: 1 },
+  split: { marginTop: -space.m, marginBottom: space.s, paddingHorizontal: 0 },
   addLink: { fontSize: 16, color: colors.accent, fontWeight: '600', padding: space.s },
   text: { fontSize: 15, color: colors.muted, marginTop: space.xs, marginBottom: space.l, lineHeight: 21 },
   presetRow: {

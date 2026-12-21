@@ -1,6 +1,7 @@
 import type { Item, Owner } from './types';
 import type { Place } from './places';
 import { savedItems } from './household';
+import { passportIsTheirs } from './people';
 
 export type SetupKey = 'items' | 'passports' | 'home' | 'alarms';
 
@@ -17,16 +18,20 @@ export interface SetupStep {
  * on Today after the first trip. Alarms only where full-screen alarms exist.
  */
 export function setupSteps(
-  data: { items: Item[]; owners: Owner[]; passportCountry?: string; passportExpires?: string; home?: Place },
+  data: { items: Item[]; owners: Owner[]; meId?: string; passportCountry?: string; passportExpires?: string; home?: Place },
   alarms: { available: boolean; on: boolean },
 ): SetupStep[] {
+  // Adults with their own phone add their own passport there; this phone
+  // does its own person, children and anyone without the app.
+  const mine = data.owners.filter((p) => !passportIsTheirs(p, data.meId));
   const passportsDone =
-    data.owners.length > 0
-      ? data.owners.every((p) => p.passportCountry && p.passportExpires)
-      : !!data.passportCountry && !!data.passportExpires;
+    mine.length > 0
+      ? mine.every((p) => p.passportCountry && p.passportExpires)
+      : data.owners.length > 0 || (!!data.passportCountry && !!data.passportExpires);
+  const onlyMine = mine.length === 0 || (mine.length === 1 && mine[0].id === data.meId);
   const steps: SetupStep[] = [
     { key: 'items', title: 'Pick what you tend to forget', why: 'Reminders name them', done: savedItems(data.items).length > 0 },
-    { key: 'passports', title: data.owners.length > 0 ? 'Add passports' : 'Add your passport', why: 'For visa rules and renewal warnings', done: passportsDone },
+    { key: 'passports', title: onlyMine ? 'Add your passport' : 'Add passports', why: 'For visa rules and renewal warnings', done: passportsDone },
     { key: 'home', title: 'Pin your home', why: 'For traffic and a leave-now time', done: !!data.home },
   ];
   if (alarms.available) steps.push({ key: 'alarms', title: 'Turn on full-screen alarms', why: 'So you hear them on a muted phone', done: alarms.on });

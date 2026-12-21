@@ -5,7 +5,7 @@ import { countryName } from '../domain/countries';
 import { needsApplying } from '../domain/entry';
 import type { EntryCheck } from '../domain/entry';
 import type { EntryNeed } from '../domain/entryRules';
-import { updatePerson } from '../domain/people';
+import { passportIsTheirs, updatePerson } from '../domain/people';
 import { addDoc, docsFor, monthsText, passportRuleText, prepTasks, removeDoc, setPrep, shortDate } from '../domain/prep';
 import type { PrepTask } from '../domain/prep';
 import { instantToZoned } from '../domain/time';
@@ -59,6 +59,11 @@ function applyTitle(needed: EntryCheck[]): string {
     return `Get your ${countryName(c.country)} ${word}`;
   }
   return `Sort out ${needed.length} visas`;
+}
+
+/** "Priya", "Priya and Kabir", "Priya, Kabir and Dad". */
+function namesList(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
 }
 
 type Picking = { kind: 'passport'; personId?: string; name?: string } | { kind: 'country' };
@@ -133,7 +138,11 @@ function describe(t: PrepTask, data: AppData, act: {
           docs: 'visa',
         };
       const entry = t.entry;
-      const missing = entry?.missing[0];
+      // Someone with their own phone adds their own passport there.
+      const missing = entry?.missing.find((m) => {
+        const p = m.personId ? data.owners.find((o) => o.id === m.personId) : undefined;
+        return !p || !passportIsTheirs(p, data.meId);
+      });
       const pickPassport: Choice[] = missing
         ? [{ label: missing.name ? `Add ${missing.name}'s passport` : 'Add your passport', onPress: () => act.pick({ kind: 'passport', ...missing }) }]
         : [];
@@ -202,10 +211,20 @@ function describe(t: PrepTask, data: AppData, act: {
         ? dated((date) => (d) => updatePerson(d, t.whoseId!, { passportExpires: date }))
         : dated((date) => (d) => ({ ...d, passportExpires: date }));
       const whose = t.whose ? `${t.whose}'s passport` : 'Your passport';
+      const waiting = t.waiting?.length ? ` ${namesList(t.waiting)} ${t.waiting.length > 1 ? 'haven\'t' : 'hasn\'t'} added theirs yet.` : '';
+      // Kept on its owner's phone: there's no date here to show or change.
+      if (t.private && t.problem === 'passportShort' && t.status === 'todo')
+        return {
+          title: 'Check a passport',
+          hint: `${whose} has ${(t.months ?? 6) > 0 ? `less than ${monthsText(t.months ?? 6)} left after this trip ${t.fromLeaving ? 'ends' : 'starts'}` : 'run out before this trip ends'}, says ${t.whose}'s phone. Renewing can take weeks. ${when ?? ''}`,
+          choices: [{ label: "Checked, it's fine", onPress: () => act.set('passport', 'done') }],
+        };
+      if (t.status === 'covered' && !t.date)
+        return { title: 'Passport', hint: `Everyone's passport is valid long enough, say their phones.`, choices: [] };
       if (t.status === 'covered')
         return {
           title: 'Passport',
-          hint: `${t.whose ? `${whose} runs out first, on ${shortDate(t.date!)}. That's` : `Valid until ${shortDate(t.date!)},`} ${(t.months ?? 6) > 0 ? `more than ${monthsText(t.months ?? 6)} after ${t.fromLeaving ? 'this trip ends' : 'you travel'}` : 'after this trip ends'}.`,
+          hint: `${t.whose ? `${whose} runs out first, on ${shortDate(t.date!)}. That's` : `Valid until ${shortDate(t.date!)},`} ${(t.months ?? 6) > 0 ? `more than ${monthsText(t.months ?? 6)} after ${t.fromLeaving ? 'this trip ends' : 'you travel'}` : 'after this trip ends'}.${waiting}`,
           choices: [{ label: 'Change date', onPress: setExpiry }],
         };
       if (t.problem === 'passportShort' && t.status === 'todo')
@@ -220,7 +239,7 @@ function describe(t: PrepTask, data: AppData, act: {
       if (t.status === 'todo')
         return {
           title: 'Check your passport',
-          hint: `${passportRuleText(t.months, t.fromLeaving)} Add the expiry date of the passport that runs out first.`,
+          hint: `${passportRuleText(t.months, t.fromLeaving)} Add the expiry date of the passport that runs out first.${waiting}`,
           choices: [
             { label: 'Add expiry date', onPress: setExpiry },
             { label: "It's fine", onPress: () => act.set('passport', 'done') },
