@@ -198,7 +198,8 @@ export function followReminders(following: FollowedTrip[] | undefined, now: Date
   for (const f of following ?? []) {
     if (!f.pickup || f.gone) continue;
     const p = pickupPlan(f, now);
-    if (!p || p.landed || p.leave.getTime() <= now.getTime()) continue;
+    // Kept until it's time to leave, even after landing: with a short drive, leaving comes after touchdown.
+    if (!p || p.leave.getTime() <= now.getTime()) continue;
     const t = (d: Date) => timeLabel(d, p.zone);
     out.push({
       id: `follow:${f.code}:leave`,

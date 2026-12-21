@@ -4,6 +4,8 @@ export interface PresetItem {
   id: string;
   name: string;
   moment: ItemMoment;
+  /** Offered only when someone in the household is a child. */
+  kids?: boolean;
 }
 
 /**
@@ -21,4 +23,18 @@ export const PRESET_ITEMS: PresetItem[] = [
   { id: 'comfort-toy', name: "Child's comfort toy", moment: 'both' },
   { id: 'wallet', name: 'Wallet and cards', moment: 'home' },
   { id: 'house-keys', name: 'House keys', moment: 'home' },
+  // Travelling with children: offered once someone is marked as a child.
+  { id: 'nappies', name: 'Nappies, wipes and changing mat', moment: 'both', kids: true },
+  { id: 'baby-milk', name: 'Baby milk, bottles and steriliser', moment: 'both', kids: true },
+  { id: 'flight-snacks', name: 'Snacks and baby food for the flight', moment: 'home', kids: true },
+  { id: 'spare-clothes', name: 'Spare clothes in the hand luggage', moment: 'home', kids: true },
+  { id: 'kids-medicine', name: "Children's medicine and thermometer", moment: 'both', kids: true },
+  { id: 'pushchair', name: 'Pushchair or baby carrier', moment: 'both', kids: true },
+  { id: 'car-seat', name: 'Car seat', moment: 'both', kids: true },
+  { id: 'flight-toys', name: 'Tablet, headphones and toys for the flight', moment: 'both', kids: true },
 ];
+
+/** The presets to offer: the children's ones only when someone is a child. */
+export function presetsFor(withChildren: boolean): PresetItem[] {
+  return PRESET_ITEMS.filter((p) => !p.kids || withChildren);
+}

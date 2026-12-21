@@ -149,6 +149,10 @@ export interface HotelCheckout {
   /** True once the user has picked the hotel's zone themselves. */
   timeZoneConfirmed?: boolean;
   hotelName?: string;
+  /** When you can check in, in the hotel's zone: "2027-01-13T13:00". */
+  checkIn?: LocalDateTime;
+  /** The address, host's number, door code: whatever you'll want on arrival. */
+  notes?: string;
 }
 
 export interface Ticket {
@@ -358,7 +362,8 @@ export type StepKind =
   | 'bookRide'
   | 'land'
   | 'midLand'
-  | 'arrive';
+  | 'arrive'
+  | 'stayIn';
 
 export interface TimelineStep {
   kind: StepKind;
