@@ -41,6 +41,21 @@ describe('checking in', () => {
     expect(arrive.detail).toBe('Check-in from 15:00: ask for early check-in, or leave the bags');
   });
 
+  it('says so for a later stop too, against that stop\'s own check-in', () => {
+    const t: Trip = {
+      ...trip,
+      stops: [
+        {
+          id: 'goa',
+          flight: { ...defaultFlight('2027-01-13T09:00', 'Asia/Kolkata', false), airport: 'BOM', destination: 'GOX', flightNumber: '6E5242', lands: '2027-01-13T10:15' },
+          checkout: { checkout: '2027-01-16T11:00', timeZone: 'Asia/Kolkata', sweepMinutesBefore: 30, hotelName: 'Taj Holiday Village', checkIn: '2027-01-13T15:00' },
+        },
+      ],
+    };
+    const arrive = buildTimeline(t).find((s) => s.kind === 'arrive' && s.stop === 'goa')!;
+    expect(arrive.detail).toBe('Check-in from 15:00: ask for early check-in, or leave the bags');
+  });
+
   it('says nothing when check-in is open on arrival', () => {
     const t = { ...trip, checkout: { ...trip.checkout!, checkIn: '2027-01-07T12:00' } };
     expect(buildTimeline(t).find((s) => s.kind === 'arrive')!.detail).toBeUndefined();
