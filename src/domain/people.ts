@@ -33,7 +33,11 @@ export function itemGoes(item: Item, trip: Pick<Trip, 'travellerIds'>, people: P
  * own phone gets their own items; this phone also covers shared items,
  * children, and anyone without the app.
  */
-export function remindsHere(item: Item, people: Person[], meId?: string): boolean {
+export function remindsHere(item: Item, people: Person[], meId?: string, trip?: Pick<Trip, 'travellerIds'>): boolean {
+  // Whoever packs it, when that's someone with the app who is going: only their phone.
+  const packer = item.packerId && meId ? people.find((p) => p.id === item.packerId) : undefined;
+  const packerGoing = !!packer && (!trip || isGoing(trip, packer.id));
+  if (packer && packerGoing && (packer.id === meId || packer.ownPhone)) return packer.id === meId;
   if (!item.ownerId || !meId || item.ownerId === meId) return true;
   const owner = people.find((p) => p.id === item.ownerId);
   return !owner || !!owner.child || !owner.ownPhone;
@@ -49,6 +53,25 @@ export function firstPassport(
     .sort((a, b) => a.passportExpires.localeCompare(b.passportExpires));
   if (dated.length > 0) return { date: dated[0].passportExpires, name: dated[0].name, personId: dated[0].id };
   return data.passportExpires ? { date: data.passportExpires } : undefined;
+}
+
+/**
+ * Whether someone else fills in this person's passport on their own phone,
+ * so this phone shows only whether it's fine. Children and people without
+ * the app are still set up by whoever has the phone.
+ */
+export function passportIsTheirs(p: Person, meId: string | undefined): boolean {
+  return p.id !== meId && !p.child && (!!p.passportPrivate || !!p.ownPhone);
+}
+
+/** Whether a person's passport is in, as far as this phone can tell. */
+export function passportAdded(p: Person): boolean {
+  return !!p.passportCountry && (!!p.passportExpires || !!p.passportChecks);
+}
+
+/** Adults who can pack: everyone who isn't a child. */
+export function packers(people: Person[]): Person[] {
+  return people.filter((p) => !p.child);
 }
 
 export function addPerson(data: AppData, person: Person): AppData {

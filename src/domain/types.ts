@@ -40,6 +40,14 @@ export interface Owner {
   oci?: boolean;
   /** True once they use StashCall on their own phone, so others' phones stop covering their items. */
   ownPhone?: boolean;
+  /**
+   * Their passport is theirs to keep: set by their own phone, which keeps
+   * the expiry date to itself and shares only whether it's long enough for
+   * each trip they're on (`passportChecks`).
+   */
+  passportPrivate?: boolean;
+  /** From their own phone, per trip id: is the passport valid long enough? */
+  passportChecks?: Record<string, 'ok' | 'short'>;
   /** Where they are on a travel day, as they last said: shared with the household. */
   status?: TravelStatus;
 }
@@ -63,6 +71,11 @@ export interface Item {
   moment: ItemMoment;
   /** Optional: who the item belongs to. */
   ownerId?: string;
+  /**
+   * Optional: who packs it. Only their phone reminds about it, so two
+   * parents can split the list. Unset: whoever's phone covers the owner.
+   */
+  packerId?: string;
   /** Optional: local file URI of a photo kept on the device. */
   photoUri?: string;
   /** Optional free text, e.g. "lens case is by the sink". */

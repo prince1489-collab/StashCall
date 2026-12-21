@@ -22,7 +22,12 @@ export function SetupCard() {
 
   const open = async (key: SetupKey) => {
     if (key === 'items') router.navigate('/items');
-    else if (key === 'passports') router.push(data.owners.length > 0 ? '/people' : '/settings');
+    else if (key === 'passports') {
+      // Your own passport first, opened ready to fill in.
+      const me = data.owners.find((p) => p.id === data.meId);
+      if (data.owners.length === 0) router.push('/settings');
+      else router.push({ pathname: '/people', params: me && !(me.passportCountry && me.passportExpires) ? { open: me.id } : {} });
+    }
     else if (key === 'home') router.push({ pathname: '/place', params: { kind: 'home' } });
     else {
       await setFullScreenAlarms(true);

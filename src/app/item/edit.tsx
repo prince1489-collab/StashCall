@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 
 import { ensureOwner, removeItem, setOnCurrentTrip, upsertItem } from '../../domain/household';
+import { packers } from '../../domain/people';
 import type { Item, ItemMoment } from '../../domain/types';
 import { deletePhoto, takeItemPhoto } from '../../storage/photos';
 import { newId } from '../../storage/store';
@@ -24,6 +25,8 @@ export default function EditItem() {
   const [moment, setMoment] = useState<ItemMoment>(existing?.moment ?? 'both');
   const [ownerName, setOwnerName] = useState(data.owners.find((o) => o.id === existing?.ownerId)?.name ?? '');
   const [note, setNote] = useState(existing?.note ?? '');
+  const [packerId, setPackerId] = useState(existing?.packerId);
+  const adults = packers(data.owners);
   const [photoUri, setPhotoUri] = useState(existing?.photoUri);
   const scroll = useRef<ScrollViewInstance>(null);
   const keyboard = useKeyboardInset();
@@ -50,6 +53,7 @@ export default function EditItem() {
         name: name.trim(),
         moment,
         ownerId,
+        packerId: adults.some((p) => p.id === packerId) ? packerId : undefined,
         photoUri,
         note: note.trim() || undefined,
         presetId: existing?.presetId,
@@ -156,6 +160,29 @@ export default function EditItem() {
         ) : null}
       </Section>
 
+      {adults.length > 1 ? (
+        <Section title="Who packs it?">
+          <View style={styles.chips}>
+            {[undefined, ...adults.map((p) => p.id)].map((pid) => {
+              const on = packerId === pid;
+              const label = pid === undefined ? 'Anyone' : pid === data.meId ? 'Me' : adults.find((p) => p.id === pid)!.name;
+              return (
+                <Pressable
+                  key={pid ?? 'anyone'}
+                  onPress={() => setPackerId(pid)}
+                  style={[styles.chip, on && styles.chipOn]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                >
+                  <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.packHint}>{packerId ? 'Only their phone reminds them about it.' : 'Everyone who covers it gets the reminder.'}</Text>
+        </Section>
+      ) : null}
+
       <Section title="Photo (optional)">
         <View style={styles.photoRow}>
           <ItemThumb item={preview} size={64} />
@@ -213,6 +240,7 @@ const styles = StyleSheet.create({
   },
   optionText: { fontSize: 16, color: colors.text },
   selected: { fontSize: 16, color: colors.accent, fontWeight: '700' },
+  packHint: { fontSize: 13, color: colors.muted, paddingHorizontal: space.m, paddingBottom: space.m },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, padding: space.m },
   chip: { paddingHorizontal: space.m, paddingVertical: 6, borderRadius: 16, backgroundColor: colors.bg },
   chipOn: { backgroundColor: colors.accent },

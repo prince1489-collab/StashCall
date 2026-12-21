@@ -1,6 +1,7 @@
 import { mergeLive } from '../domain/live';
 import type { AppData } from '../storage/store';
 import { mergeStepsDone } from '../domain/stepsDone';
+import { datelessPassportKey, myPassportChecks } from '../domain/prep';
 import type { Item, Person, Trip } from '../domain/types';
 
 /**
@@ -45,8 +46,19 @@ interface Prefs {
  * own copy. Insurance and visa photos stay on this phone.
  */
 function shareableTrip(t: Trip): Omit<Trip, 'tickets' | 'docs' | 'passes'> & { tickets: { id: string; addedAt: string }[] } {
-  const { tickets, docs: _d, passes: _p, ...rest } = t;
-  return { ...rest, tickets: (tickets ?? []).map(({ id, addedAt }) => ({ id, addedAt })) };
+  const { tickets, docs: _d, passes: _p, passportCheckedFor, ...rest } = t;
+  const checked = datelessPassportKey(passportCheckedFor);
+  return { ...rest, ...(checked !== undefined && { passportCheckedFor: checked }), tickets: (tickets ?? []).map(({ id, addedAt }) => ({ id, addedAt })) };
+}
+/**
+ * This phone's own person keeps their passport date here: the household
+ * gets only whether it's long enough for each trip they're on.
+ */
+function shareablePerson(p: Person, data: AppData): Person {
+  if (p.id !== data.meId) return p;
+  const { passportExpires: _e, passportChecks: _c, ...rest } = p;
+  const checks = myPassportChecks(data);
+  return { ...rest, passportPrivate: true, ...(checks && { passportChecks: checks }) };
 }
 function shareableItem(i: Item): Omit<Item, 'photoUri'> {
   const { photoUri: _p, ...rest } = i;
@@ -67,7 +79,7 @@ export function localRecords(data: AppData): Map<string, { kind: RecordKind; id:
   const out = new Map<string, { kind: RecordKind; id: string; data: unknown }>();
   for (const t of data.trips) out.set(keyOf('trip', t.id), { kind: 'trip', id: t.id, data: shareableTrip(t) });
   for (const i of data.items) out.set(keyOf('item', i.id), { kind: 'item', id: i.id, data: shareableItem(i) });
-  for (const p of data.owners) out.set(keyOf('person', p.id), { kind: 'person', id: p.id, data: p });
+  for (const p of data.owners) out.set(keyOf('person', p.id), { kind: 'person', id: p.id, data: shareablePerson(p, data) });
   const prefs: Prefs = {
     insurance: data.insurance,
     insuranceEnds: data.insuranceEnds,
@@ -206,7 +218,9 @@ function put(data: AppData, kind: RecordKind, id: string, value: unknown): AppDa
       return old ? { ...data, items: data.items.map((i) => (i.id === id ? item : i)) } : { ...data, items: [...data.items, item] };
     }
     case 'person': {
-      const p = value as Person;
+      const old = data.owners.find((o) => o.id === id);
+      // Your own passport date never comes back from the household: keep it.
+      const p = id === data.meId && old?.passportExpires ? { ...(value as Person), passportExpires: old.passportExpires } : (value as Person);
       return data.owners.some((o) => o.id === id)
         ? { ...data, owners: data.owners.map((o) => (o.id === id ? p : o)) }
         : { ...data, owners: [...data.owners, p] };

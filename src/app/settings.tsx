@@ -31,6 +31,7 @@ export default function Settings() {
   const reports = useReportsConsent();
   const fullScreen = useFullScreenAlarms();
   const [pickingPassport, setPickingPassport] = useState(false);
+  const me = data.owners.find((p) => p.id === data.meId);
   const reminders = useReminders();
   const travelDayNotice = useTravelDayNotice();
 
@@ -55,7 +56,18 @@ export default function Settings() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Section title="Set up">
-        {data.owners.length > 0 ? (
+        {data.owners.length > 0 && me ? (
+          <>
+            <Nav
+              label="Your passport"
+              value={me.passportCountry && me.passportExpires ? undefined : 'Only you see it'}
+              onPress={() => router.push({ pathname: '/people', params: { open: me.id } })}
+            >
+              {me.passportCountry && me.passportExpires ? `${passportName(me.passportCountry)} · ${shortDate(me.passportExpires)}` : undefined}
+            </Nav>
+            <Nav label="People" value={data.owners.map((p) => (p.id === me.id ? 'You' : p.name)).join(', ')} onPress={() => router.push('/people')} />
+          </>
+        ) : data.owners.length > 0 ? (
           <Nav label="People and passports" value={data.owners.map((p) => p.name).join(', ')} onPress={() => router.push('/people')} />
         ) : (
           <>

@@ -32,6 +32,14 @@ const ICONS: [RegExp, string][] = [
   [/gift|present/i, '🎁'],
 ];
 
+/** "You pack" or "Priya packs", when someone packs it. */
+export function packerText(item: Item, people: Owner[], meId?: string): string | undefined {
+  if (!item.packerId) return undefined;
+  if (item.packerId === meId) return 'You pack';
+  const p = people.find((o) => o.id === item.packerId);
+  return p ? `${p.name} packs` : undefined;
+}
+
 export function itemIcon(name: string): string | undefined {
   return ICONS.find(([re]) => re.test(name))?.[1];
 }
@@ -48,16 +56,16 @@ export function ItemThumb({ item, size = 40 }: { item: Item; size?: number }) {
   );
 }
 
-export function ItemRow(props: { item: Item; owner?: Owner; onPress: () => void; right?: ReactNode }) {
-  const { item, owner } = props;
+export function ItemRow(props: { item: Item; owner?: Owner; packer?: string; onPress: () => void; right?: ReactNode }) {
+  const { item, owner, packer } = props;
   return (
     <Pressable onPress={props.onPress} style={styles.row} accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`}>
       <ItemThumb item={item} />
       <View style={styles.text}>
         <Text style={styles.name}>{item.name}</Text>
         {/* Most items go at both moments: say so only when it's one of them. */}
-        {item.moment !== 'both' || owner ? (
-          <Text style={styles.meta}>{[item.moment !== 'both' && MOMENT_LABEL[item.moment], owner?.name].filter(Boolean).join(' · ')}</Text>
+        {item.moment !== 'both' || owner || packer ? (
+          <Text style={styles.meta}>{[item.moment !== 'both' && MOMENT_LABEL[item.moment], owner?.name, packer].filter(Boolean).join(' · ')}</Text>
         ) : null}
       </View>
       {props.right}
