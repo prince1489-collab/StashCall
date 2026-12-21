@@ -105,6 +105,8 @@ export interface FlightLeg {
   arrives?: LocalDateTime;
   /** Airport to the hotel (on the way there) or home (on the way back). */
   onwardMinutes?: number;
+  /** Landing to being out of the airport with the bags. Unset: 30 min, or 75 min from abroad. */
+  exitMinutes?: number;
   /** Shown only, never saved: minutes this flight is running late, from live flight status. */
   late?: number;
   /** Shown only, never saved: the live status word, like "Cancelled" or "Landed". */
@@ -384,4 +386,6 @@ export interface TimelineStep {
   stop?: string;
   /** A step of a train journey, not a flight. */
   train?: boolean;
+  /** A wake step late enough in the day that nobody is asleep: a reminder, not an alarm. */
+  gentle?: boolean;
 }

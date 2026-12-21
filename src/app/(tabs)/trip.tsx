@@ -239,12 +239,12 @@ function TripDetail({ trip }: { trip: Trip }) {
             </Text>
           ) : plan.flight ? (
             <Journey label="Getting there" f={plan.flight} lead={!outDone}>
-              {isMe && !outDone ? <JourneyRides f={plan.flight} leave={steps.find((s) => s.kind === 'leave')} home={false} places={places} bookedLands={booked.flight?.lands} dark /> : null}
+              {isMe && !outDone ? <JourneyRides f={plan.flight} leave={steps.find((s) => s.kind === 'leave')} home={false} places={places} bookedLands={booked.flight?.lands} dark group={going.length > 1} /> : null}
             </Journey>
           ) : null}
           {plan.returnFlight ? (
             <Journey label="Coming home" f={plan.returnFlight} lead={!!plan.flight && outDone}>
-              {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} bookedLands={booked.returnFlight?.lands} dark={!!plan.flight && outDone} /> : null}
+              {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} bookedLands={booked.returnFlight?.lands} dark={!!plan.flight && outDone} group={going.length > 1} /> : null}
             </Journey>
           ) : null}
           {plan.flight || plan.returnFlight ? <StayRow trip={trip} /> : null}
@@ -353,6 +353,7 @@ function MultiStop({
             places={places}
             bookedLands={bookedLands(j.key)}
             dark={lead}
+            group={travellers(trip, data.owners).length > 1}
           />
         ) : null}
       </Journey>

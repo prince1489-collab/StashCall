@@ -1,6 +1,6 @@
 import { airportPoint } from './airportPins';
 import { AIRPORTS } from './airports';
-import { EXIT_MINUTES } from './timeline';
+import { exitMinutes } from './timeline';
 import type { Place } from './places';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
 import { lastStay, mapStopFlights, stayBefore } from './stops';
@@ -81,7 +81,7 @@ export function drives(plan: Trip, places: { home?: Place; stay?: Place }): Driv
       key: `${plan.id}:${which}`,
       from,
       to: { lat: to.lat, lng: to.lng },
-      leave: addMinutes(zonedToInstant(f.lands, zone), EXIT_MINUTES),
+      leave: addMinutes(zonedToInstant(f.lands, zone), exitMinutes(f)),
       landed: true,
       planned: f.onwardMinutes ?? f.travelMinutes,
       departure: f.departure,

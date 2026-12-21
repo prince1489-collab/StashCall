@@ -223,6 +223,9 @@ function leaveBody(takeoff: TimelineStep | undefined, leave: TimelineStep, what:
   return [`${what} departs at ${takeoff.localTime}${takeoff.detail ? ` (${takeoff.detail})` : ''}.`, leave.detail && `${leave.detail}.`].filter(Boolean).join(' ');
 }
 
+/** "Time to get up" in the morning; "Time to get ready" for an evening or night flight. */
+const wakeTitle = (s: TimelineStep) => (s.gentle ? 'Time to get ready' : 'Time to get up');
+
 function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { title: string; body: string } | null {
   // The step's own stop on a multi-stop trip: its checkout, its takeoff.
   const find = (k: StepKind) => steps.find((s) => s.kind === k && s.stop === step.stop);
@@ -235,7 +238,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       };
     case 'wake': {
       const leave = find('leave');
-      return { title: 'Time to get up', body: leave ? `Leave home at ${leave.localTime}.` : 'Travel day.' };
+      return { title: wakeTitle(step), body: leave ? `Leave home at ${leave.localTime}.` : 'Travel day.' };
     }
     case 'leaveCheck':
       return {
@@ -265,7 +268,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       };
     case 'returnWake': {
       const leave = find('returnLeave');
-      return { title: 'Time to get up', body: leave ? `Leave for the airport at ${leave.localTime}.` : 'Flying home today.' };
+      return { title: wakeTitle(step), body: leave ? `Leave for the airport at ${leave.localTime}.` : 'Flying home today.' };
     }
     case 'returnLeaveCheck':
       return {
@@ -280,7 +283,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
     case 'stopWake': {
       const leave = find('stopLeave');
       const to = step.train ? 'the station' : 'the airport';
-      return { title: 'Time to get up', body: leave ? `Leave for ${to} at ${leave.localTime}.` : 'Moving on today.' };
+      return { title: wakeTitle(step), body: leave ? `Leave for ${to} at ${leave.localTime}.` : 'Moving on today.' };
     }
     case 'stopLeaveCheck':
       return {
@@ -431,7 +434,8 @@ export function planReminders(trip: Trip, items: Item[], now: Date, people: Pers
         ...text,
         kind: s.kind,
         ...(s.stop && { stop: s.stop }),
-        critical: CRITICAL.includes(s.kind),
+        // A wake step in the afternoon or evening is a reminder, not an alarm.
+        critical: CRITICAL.includes(s.kind) && !s.gentle,
         tripId: trip.id,
         hasItems: names.length > 0,
       };
