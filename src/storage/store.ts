@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { CheckInDetails } from '../domain/bookingRef';
+import type { FollowedTrip } from '../domain/follow';
 import type { EntryRule } from '../domain/entryRules';
 import type { TravelGroup } from '../domain/groups';
 import type { Place } from '../domain/places';
@@ -48,6 +49,8 @@ export interface AppData {
   groups?: TravelGroup[];
   /** Who a new trip starts with: "me", "everyone" or a group id. Unset means everyone. On this phone only. */
   newTripGoing?: string;
+  /** Other families' trips this phone follows with a follow code, to collect them. On this phone only. */
+  following?: FollowedTrip[];
 }
 
 const KEY = 'stashcall:data';

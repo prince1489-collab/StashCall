@@ -97,3 +97,12 @@ When `supabase/functions/flight-status/index.ts` changes (as it did for "honest 
 4. Press **Deploy**. Leave **Verify JWT** as it was (on).
 
 Until it's redeployed the app still works; the Live line just doesn't say where times came from or how fresh they are.
+
+## Following a trip (one-time)
+
+Lets someone follow a trip with a code, without joining the family: for whoever collects you from the airport.
+
+1. Supabase → **SQL Editor** → **New query**.
+2. Paste the whole of `supabase/follow.sql` and press **Run**. It's safe to run again.
+
+Nothing else: the follower's phone uses the flight-status and drive-time functions already set up above. Following only works on builds with "Let someone follow this trip" on the trip screen.

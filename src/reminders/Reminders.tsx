@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { useAppData } from '../state/AppData';
-import { planAllReminders } from './plan';
+import { planAllReminders, reminderTripIds } from './plan';
 import { latestOnly } from './serial';
 import type { PermissionState } from './schedule';
 import { alarmChannelProblem, getPermission, hasExactAlarms, requestExactAlarms, requestPermission, syncReminders } from './schedule';
@@ -52,7 +52,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
         setAlarm(al);
         const now = new Date();
         const plan = planAllReminders(data, now);
-        setScheduled(await syncReminders(plan, data.trips.map((t) => t.id)));
+        setScheduled(await syncReminders(plan, reminderTripIds(data)));
       }),
     [queue, data],
   );

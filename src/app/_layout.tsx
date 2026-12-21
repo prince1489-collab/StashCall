@@ -71,6 +71,8 @@ export default function RootLayout() {
                 <Stack.Screen name="place" options={{ title: 'Pin on the map' }} />
                 <Stack.Screen name="checkin" options={{ title: 'Check in' }} />
                 <Stack.Screen name="join" options={{ headerShown: false }} />
+                <Stack.Screen name="follow" options={{ title: 'Follow a trip' }} />
+                <Stack.Screen name="followed" options={{ title: 'Following' }} />
               </Stack>
             </RemindersProvider>
           </InboxProvider>

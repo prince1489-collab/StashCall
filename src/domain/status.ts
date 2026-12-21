@@ -12,6 +12,8 @@ import { tripSpan } from './trips';
 export const STATUS_STEPS: { step: StatusStep; label: string; told: string }[] = [
   { step: 'left', label: 'Left for the airport', told: 'has left for the airport' },
   { step: 'airport', label: 'At the airport', told: 'is at the airport' },
+  { step: 'security', label: 'Through security', told: 'is through security' },
+  { step: 'boarded', label: 'Boarded', told: 'has boarded' },
   { step: 'landed', label: 'Landed', told: 'has landed' },
   { step: 'arrived', label: 'Arrived', told: 'has arrived' },
 ];

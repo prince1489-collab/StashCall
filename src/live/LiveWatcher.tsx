@@ -6,6 +6,8 @@ import { useAppData } from '../state/AppData';
 import { flightNews, tell } from './news';
 import { fetchDrive, fetchFlight } from './api';
 import { checkNow } from './watch';
+import { checkFollowing } from '../follow/watch';
+import { fetchFollowed } from '../follow/api';
 
 /** The background task, when it loaded (see index.js). Optional: the app works without it. */
 function backgroundTask(): typeof import('./task') | undefined {
@@ -17,6 +19,7 @@ function backgroundTask(): typeof import('./task') | undefined {
 }
 
 const API = { flight: fetchFlight, drive: fetchDrive };
+const FOLLOW_API = { ...API, followed: fetchFollowed };
 
 /**
  * Checks every five minutes while StashCall is open, and on coming back to
@@ -47,6 +50,10 @@ export function LiveWatcher() {
         const r = await checkNow(latest.current, new Date(), API);
         if (r.checked) await update(r.patch);
         await tell(r.alerts);
+        // Trips this phone follows, to collect someone.
+        const f = await checkFollowing(latest.current, new Date(), FOLLOW_API);
+        if (f.checked) await update(f.patch);
+        await tell(f.alerts);
       } catch {
         // Next time.
       } finally {

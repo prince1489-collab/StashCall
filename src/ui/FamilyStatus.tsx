@@ -6,8 +6,15 @@ import type { Trip } from '../domain/types';
 import { useAppData } from '../state/AppData';
 import { colors, fonts, space } from './theme';
 
-/** Short chip words, so all four fit on one line. */
-const CHIP: Partial<Record<string, string>> = { left: 'On my way', airport: 'At the airport', landed: 'Landed', arrived: 'Arrived' };
+/** Short chip words, so they fit on two lines. */
+const CHIP: Partial<Record<string, string>> = {
+  left: 'On my way',
+  airport: 'At the airport',
+  security: 'Through security',
+  boarded: 'Boarded',
+  landed: 'Landed',
+  arrived: 'Arrived',
+};
 
 const list = (names: string[]) =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;

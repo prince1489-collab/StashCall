@@ -9,6 +9,7 @@ import { countryName } from '../domain/countries';
 import { formReminders, needsApplying, tripEntry } from '../domain/entry';
 import { isInternational, passportRuleText, prepTasks, shortDate } from '../domain/prep';
 import { withTraffic } from '../domain/traffic';
+import { followReminders } from '../domain/follow';
 import { upcomingTrips } from '../domain/trips';
 import { addMinutes, instantToZoned, zonedToInstant } from '../domain/time';
 import type { AppData } from '../storage/store';
@@ -21,7 +22,7 @@ export interface PlannedReminder {
   at: Date;
   title: string;
   body: string;
-  kind: StepKind | PrepKind | 'checkin' | 'entryForm';
+  kind: StepKind | PrepKind | 'checkin' | 'entryForm' | 'followLeave';
   /**
    * Time-critical reminders (wake up, leave, next flight) ring like an alarm.
    * The rest arrive as an ordinary notification, so the phone isn't ringing all day.
@@ -494,5 +495,24 @@ export function planAllReminders(data: AppData, now: Date): PlannedReminder[] {
       ...planBoardingPassWarnings(t, now, data.meId),
       ...planReminders(t, data.items, now, data.owners, data.meId),
     ];
-  });
+  }).concat(planFollowReminders(data, now));
+}
+
+/** Collecting someone on a trip this phone follows: when to leave home, as an alarm. */
+export function planFollowReminders(data: Pick<AppData, 'following'>, now: Date): PlannedReminder[] {
+  return followReminders(data.following, now).map((r) => ({
+    id: r.id,
+    at: r.at,
+    title: r.title,
+    body: r.body,
+    kind: 'followLeave',
+    critical: true,
+    tripId: `follow:${r.code}`,
+    hasItems: false,
+  }));
+}
+
+/** Every id a reminder can carry as its trip: this phone's trips and the ones it follows. */
+export function reminderTripIds(data: Pick<AppData, 'trips' | 'following'>): string[] {
+  return [...data.trips.map((t) => t.id), ...(data.following ?? []).map((f) => `follow:${f.code}`)];
 }
