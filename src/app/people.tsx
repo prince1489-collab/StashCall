@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { passportName } from '../domain/countries';
@@ -222,21 +222,56 @@ export default function People() {
   );
 }
 
-/** Their full name as on their passport, saved when they finish typing. */
+/**
+ * Their full name as on their passport. Saved as they type (a moment after
+ * they stop), so there's no button to find, and leaving the screen with the
+ * keyboard still open doesn't lose it.
+ */
 function FullNameRow({ person, onSave }: { person: Person; onSave: (fullName: string | undefined) => void }) {
   const [value, setValue] = useState(person.fullName ?? '');
-  const done = () => {
-    const clean = value.trim().replace(/\s+/g, ' ');
-    if (clean !== (person.fullName ?? '')) onSave(clean || undefined);
+  const [saved, setSaved] = useState(false);
+  const latest = useRef({ value, onSave, stored: person.fullName ?? '' });
+  latest.current = { value, onSave, stored: person.fullName ?? '' };
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Only a name typed here is written back, so an untouched row never
+  // overwrites a newer name that came in from another phone.
+  const edited = useRef(false);
+  const stored = person.fullName ?? '';
+  useEffect(() => {
+    if (!edited.current) setValue(stored);
+  }, [stored]);
+  const save = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = undefined;
+    if (!edited.current) return;
+    edited.current = false;
+    const { value: v, onSave: write, stored } = latest.current;
+    const clean = v.trim().replace(/\s+/g, ' ');
+    if (clean === stored) return;
+    write(clean || undefined);
+    setSaved(true);
   };
+  const change = (text: string) => {
+    edited.current = true;
+    setValue(text);
+    setSaved(false);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(save, 800);
+  };
+  // Leaving the screen mid-typing still saves.
+  useEffect(() => () => save(), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <View style={styles.fullName}>
-      <Text style={styles.fullNameLabel}>Full name, as on passport</Text>
+      <View style={styles.fullNameHead}>
+        <Text style={styles.fullNameLabel}>Full name, as on passport</Text>
+        {saved ? <Text style={styles.savedText}>Saved ✓</Text> : null}
+      </View>
       <TextInput
         value={value}
-        onChangeText={setValue}
-        onEndEditing={done}
-        onBlur={done}
+        onChangeText={change}
+        onEndEditing={save}
+        onBlur={save}
+        onSubmitEditing={save}
         placeholder={person.name.includes(' ') ? person.name : `e.g. ${person.name} Sharma`}
         placeholderTextColor={colors.muted}
         style={styles.fullNameInput}
@@ -245,7 +280,7 @@ function FullNameRow({ person, onSave }: { person: Person; onSave: (fullName: st
         returnKeyType="done"
         accessibilityLabel={`${person.name}'s full name`}
       />
-      <Text style={styles.meta}>Helps StashCall spot whose ticket is whose, and fills in the surname for check-in.</Text>
+      <Text style={styles.meta}>Saved as you type. Helps StashCall spot whose ticket is whose, and fills in the surname for check-in.</Text>
     </View>
   );
 }
@@ -273,6 +308,8 @@ const styles = StyleSheet.create({
   groupName: { fontSize: 16, fontFamily: fonts.bold, color: colors.text },
   removeText: { fontSize: 15, color: colors.danger, fontWeight: '600' },
   fullName: { paddingHorizontal: space.l, paddingVertical: space.m, gap: 4 },
+  fullNameHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   fullNameLabel: { fontSize: 15, color: colors.text, fontWeight: '600' },
+  savedText: { fontSize: 13, color: colors.done, fontWeight: '600' },
   fullNameInput: { fontSize: 16, color: colors.text, paddingVertical: 6, borderBottomWidth: 1, borderColor: colors.border },
 });
