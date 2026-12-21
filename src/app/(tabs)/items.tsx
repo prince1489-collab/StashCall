@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { addPresets, savedItems, setOnCurrentTrip } from '../../domain/household';
-import { packers } from '../../domain/people';
+import { isGoing, packers } from '../../domain/people';
 import { presetsFor } from '../../domain/presets';
 import { newId } from '../../storage/store';
 import { useAppData } from '../../state/AppData';
@@ -106,7 +106,7 @@ export default function Items() {
               Travelling with others? Add people
             </Text>
           ) : null}
-          {currentTrip && packers(data.owners).length > 1 ? (
+          {currentTrip && packers(data.owners).filter((p) => isGoing(currentTrip, p.id)).length > 1 ? (
             <Text style={[styles.addLink, styles.split]} onPress={() => router.push('/packing')} accessibilityRole="button">
               Split the packing ›
             </Text>

@@ -33,10 +33,11 @@ export function itemGoes(item: Item, trip: Pick<Trip, 'travellerIds'>, people: P
  * own phone gets their own items; this phone also covers shared items,
  * children, and anyone without the app.
  */
-export function remindsHere(item: Item, people: Person[], meId?: string): boolean {
-  // Whoever packs it, when that's someone with the app: only their phone.
+export function remindsHere(item: Item, people: Person[], meId?: string, trip?: Pick<Trip, 'travellerIds'>): boolean {
+  // Whoever packs it, when that's someone with the app who is going: only their phone.
   const packer = item.packerId && meId ? people.find((p) => p.id === item.packerId) : undefined;
-  if (packer && (packer.id === meId || packer.ownPhone)) return packer.id === meId;
+  const packerGoing = !!packer && (!trip || isGoing(trip, packer.id));
+  if (packer && packerGoing && (packer.id === meId || packer.ownPhone)) return packer.id === meId;
   if (!item.ownerId || !meId || item.ownerId === meId) return true;
   const owner = people.find((p) => p.id === item.ownerId);
   return !owner || !!owner.child || !owner.ownPhone;

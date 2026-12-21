@@ -1,7 +1,7 @@
 import { mergeLive } from '../domain/live';
 import type { AppData } from '../storage/store';
 import { mergeStepsDone } from '../domain/stepsDone';
-import { myPassportChecks } from '../domain/prep';
+import { datelessPassportKey, myPassportChecks } from '../domain/prep';
 import type { Item, Person, Trip } from '../domain/types';
 
 /**
@@ -46,8 +46,9 @@ interface Prefs {
  * own copy. Insurance and visa photos stay on this phone.
  */
 function shareableTrip(t: Trip): Omit<Trip, 'tickets' | 'docs' | 'passes'> & { tickets: { id: string; addedAt: string }[] } {
-  const { tickets, docs: _d, passes: _p, ...rest } = t;
-  return { ...rest, tickets: (tickets ?? []).map(({ id, addedAt }) => ({ id, addedAt })) };
+  const { tickets, docs: _d, passes: _p, passportCheckedFor, ...rest } = t;
+  const checked = datelessPassportKey(passportCheckedFor);
+  return { ...rest, ...(checked !== undefined && { passportCheckedFor: checked }), tickets: (tickets ?? []).map(({ id, addedAt }) => ({ id, addedAt })) };
 }
 /**
  * This phone's own person keeps their passport date here: the household

@@ -45,5 +45,5 @@ export function itemCountLabel(step: TimelineStep, count: number): string {
  * shared ones, and those of children or anyone without the app.
  */
 export function reminderItems(trip: Trip, items: Item[], step: TimelineStep, people: Person[] = [], meId?: string): Item[] {
-  return stepItems(trip, items, step, people).filter((i) => remindsHere(i, people, meId));
+  return stepItems(trip, items, step, people).filter((i) => remindsHere(i, people, meId, trip));
 }

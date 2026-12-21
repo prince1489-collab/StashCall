@@ -37,6 +37,8 @@ export interface PrepTask {
   fromLeaving?: boolean;
   /** For the passport task: the passport is kept on its owner's phone, so there's no date here. */
   private?: boolean;
+  /** For the passport task: what an answer is saved against, so a new problem asks again. */
+  ackKey?: string;
   /** For the passport task: people going who haven't added theirs on their own phone yet. */
   waiting?: string[];
   /** For the visa task: the countries, passports and checked rules. */
@@ -217,7 +219,7 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
     const privateOk = theirs.filter((p) => p.passportChecks?.[trip.id] === 'ok');
     const waiting = theirs.filter((p) => !p.passportChecks?.[trip.id]).map((p) => p.name);
     const short = dateShort || !!privateShort;
-    const key = privateShort ? `${privateShort.id}:short` : passportKey(first);
+    const key = privateShort ? `${privateShort.id}:short` : passportKey(first, dateShort);
     // An answer covers the passport it was given for. If someone else's now
     // runs out first (a new traveller, a new date), ask again.
     const answered = trip.passportCheckedFor === undefined || trip.passportCheckedFor === key ? trip.prep?.passport : undefined;
@@ -233,6 +235,7 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
         ...(fromLeaving && { fromLeaving }),
         ...(short && { problem: 'passportShort' as const }),
         ...(waiting.length > 0 && { waiting }),
+        ackKey: key,
         // Only nag when we know there's a problem; an unknown date just shows on the card.
         ...(!short && { remindAt: [] }),
       }),
@@ -277,8 +280,17 @@ export function myPassportChecks(data: Pick<AppData, 'trips' | 'owners' | 'meId'
   return out;
 }
 
-function passportKey(first: { date: LocalDate; personId?: string } | undefined): string {
-  return first ? `${first.personId ?? 'household'}:${first.date}` : 'none';
+/**
+ * Which passport an answer was about: whose, and whether it was short. No
+ * date: the key travels with the trip, and some dates stay on their phone.
+ */
+function passportKey(first: { personId?: string } | undefined, short: boolean): string {
+  return first ? `${first.personId ?? 'household'}:${short ? 'short' : 'ok'}` : 'none';
+}
+
+/** Older builds put the expiry date in the key: never share that. */
+export function datelessPassportKey(key: string | undefined): string | undefined {
+  return key && /\d{4}-\d{2}-\d{2}/.test(key) ? `${key.split(':')[0]}:seen` : key;
 }
 
 /**
@@ -309,7 +321,7 @@ export function setPrep(data: AppData, tripId: string, kind: PrepKind, status: P
     trips: data.trips.map((t) => {
       if (t.id !== tripId) return t;
       if (kind !== 'passport') return { ...t, prep, itemIds };
-      return { ...t, prep, itemIds, passportCheckedFor: status ? passportKey(firstPassport(t, data)) : undefined };
+      return { ...t, prep, itemIds, passportCheckedFor: status ? prepTasks({ ...t, passportCheckedFor: undefined }, data).find((x) => x.kind === 'passport')?.ackKey : undefined };
     }),
   };
 }

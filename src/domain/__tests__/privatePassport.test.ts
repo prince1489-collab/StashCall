@@ -4,7 +4,7 @@ import { applyRemote, changesToPush, localRecords, markPushed } from '../../sync
 import { EMPTY_DATA } from '../../storage/store';
 import type { AppData } from '../../storage/store';
 import { remindsHere } from '../people';
-import { prepTasks } from '../prep';
+import { prepTasks, setPrep } from '../prep';
 import { setupSteps } from '../setup';
 import { defaultFlight } from '../timeline';
 import type { Item, Person, Trip } from '../types';
@@ -55,6 +55,21 @@ describe('a passport kept on its own phone', () => {
     expect(t.date).toBeUndefined();
   });
 
+  it('takes "Checked, it\'s fine" for a passport it only has a verdict for', () => {
+    const kabirPhone: AppData = { ...EMPTY_DATA, owners: [shared, kabir, baby], meId: 'k', trips: [trip] };
+    const after = setPrep(kabirPhone, 't', 'passport', 'done', () => 'x');
+    expect(after.trips[0].passportCheckedFor).toBe('p:short');
+    expect(prepTasks(after.trips[0], after).find((x) => x.kind === 'passport')!.status).toBe('done');
+  });
+
+  it('never puts the date in what the trip shares', () => {
+    const own = setPrep(priyaPhone, 't', 'passport', 'done', () => 'x');
+    const sharedTrip = localRecords(own).get('trip:t')!.data as Trip;
+    expect(JSON.stringify(sharedTrip)).not.toContain('2027-03-01');
+    const old = { ...priyaPhone, trips: [{ ...trip, passportCheckedFor: 'p:2027-03-01' }] };
+    expect((localRecords(old).get('trip:t')!.data as Trip).passportCheckedFor).toBe('p:seen');
+  });
+
   it("is fine when everyone's own phone says so", () => {
     const ok = { ...shared, passportChecks: { t: 'ok' as const } };
     const other: Person = { id: 'k', name: 'Kabir', passportPrivate: true, passportChecks: { t: 'ok' }, passportCountry: 'GB' };
@@ -98,6 +113,11 @@ describe('splitting the packing', () => {
     expect(remindsHere({ id: 'c', name: 'Charger', moment: 'home', ownerId: 'k', packerId: 'k', createdAt: '' }, people, 'p')).toBe(false);
     // Priya packing Kabir's passport: her phone reminds her.
     expect(remindsHere({ id: 'x', name: 'Passport', moment: 'home', ownerId: 'k', packerId: 'p', createdAt: '' }, people, 'p')).toBe(true);
+  });
+
+  it("falls back to everyone when the packer isn't going", () => {
+    const kabirsTrip = { travellerIds: ['k', 'b'] };
+    expect(remindsHere({ ...nappies, packerId: 'p' }, people, 'k', kabirsTrip)).toBe(true);
   });
 
   it('falls back to the usual phones when the packer has no app', () => {

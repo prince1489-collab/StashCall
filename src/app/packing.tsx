@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { packers } from '../domain/people';
+import { isGoing, packers } from '../domain/people';
 import { tripItems } from '../domain/tripItems';
 import type { Item } from '../domain/types';
 import { useAppData } from '../state/AppData';
@@ -23,9 +23,11 @@ export default function Packing() {
     );
   }
   const items = tripItems(currentTrip, data.items, data.owners);
-  const choices = [undefined, ...adults.map((p) => p.id)];
+  // Only someone going can pack for this trip.
+  const going = adults.filter((p) => isGoing(currentTrip, p.id));
+  const choices = [undefined, ...going.map((p) => p.id)];
   const label = (id?: string) => (id === undefined ? 'Anyone' : id === data.meId ? 'Me' : (adults.find((p) => p.id === id)?.name ?? '?'));
-  const packerOf = (i: Item) => (adults.some((p) => p.id === i.packerId) ? i.packerId : undefined);
+  const packerOf = (i: Item) => (going.some((p) => p.id === i.packerId) ? i.packerId : undefined);
   const counts = choices
     .map((id) => ({ id, n: items.filter((i) => packerOf(i) === id).length }))
     .filter((c) => c.n > 0)
