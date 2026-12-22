@@ -21,7 +21,7 @@ import { WhoGoing } from '../../ui/WhoGoing';
 import { newTripGoing } from '../../domain/groups';
 import type { FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
 import { defaultTrain } from '../../domain/trains';
-import { blankStop, checkoutStop, stopName, withReadStops } from '../../domain/stops';
+import { blankStop, checkoutStop, stopName, withReadStops, zoneCity } from '../../domain/stops';
 import { deletePhoto, pickTicketPdfs, pickTickets } from '../../storage/photos';
 import { pdfPages } from '../../tickets/PdfPages';
 import { newId } from '../../storage/store';
@@ -1043,6 +1043,7 @@ export default function EditTrip() {
           ) : null}
           {showPlan ? (
             <Timeline
+              cityOf={(z) => zoneCity(draft, z)}
               steps={preview.filter(
                 (s) =>
                   !(zoneUnset && (s.kind === 'sweep' || s.kind === 'checkout')) &&

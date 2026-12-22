@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
   past: { opacity: 0.45 },
   timeCol: { width: 52 },
   time: { fontSize: 16, fontFamily: fonts.bold, color: colors.text, fontVariant: ['tabular-nums'] },
-  timeNext: { color: colors.warn },
+  timeNext: { color: colors.accent },
   nextTag: {
     alignSelf: 'flex-start',
     marginTop: 4,
