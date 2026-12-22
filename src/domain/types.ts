@@ -381,7 +381,8 @@ export type StepKind =
   | 'land'
   | 'midLand'
   | 'arrive'
-  | 'stayIn';
+  | 'stayIn'
+  | 'moveOn';
 
 export interface TimelineStep {
   kind: StepKind;

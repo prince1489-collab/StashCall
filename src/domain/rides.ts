@@ -1,10 +1,10 @@
 import { AIRPORTS } from './airports';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
 import { exitMinutes } from './timeline';
-import { mapsLink } from './places';
+import { mapsLink, pinLabel } from './places';
 import { lastStay, stayBefore } from './stops';
 import type { Place } from './places';
-import type { FlightLeg, TimelineStep, Trip } from './types';
+import type { FlightLeg, HotelCheckout, TimelineStep, Trip } from './types';
 
 /**
  * Getting a ride to and from the airport: a message to send a driver, and a
@@ -222,6 +222,18 @@ export function trafficUrl(code: string, terminal?: string): string {
   return `https://www.google.com/maps/dir/?${q.toString()}`;
 }
 
+/**
+ * Google Maps directions to a stay from wherever the phone is: to its pin,
+ * else the address in its notes, else its name if that's a real one.
+ */
+export function directionsTo(pin: Place | undefined, stay: HotelCheckout | undefined): string | undefined {
+  const address = stay?.notes?.trim().split('\n')[0];
+  const name = stay?.hotelName?.trim();
+  // "the Airbnb" finds nothing useful on a map.
+  const to = pin ? pinLabel(pin) : address || (name && !/airbnb|apartment|flat|home/i.test(name) ? name : undefined);
+  return to ? `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination: to }).toString()}` : undefined;
+}
+
 /** This phone's home and the trip's hotel, where their pins are known. */
 export interface Places {
   home?: Place;
@@ -254,6 +266,10 @@ export function stepAction(
       : s.home
         ? { f: plan.returnFlight, leaveKind: 'returnLeave' as const, from: stops.length ? lastStay(plan) : places.stay, to: places.home, fromHotel: true, toHome: true }
         : { f: plan.flight, leaveKind: 'leave' as const, from: places.home, to: places.stay, fromHotel: false, toHome: false };
+  if (s.kind === 'moveOn' || (s.kind === 'stayIn' && i >= 0)) {
+    const to = directionsTo(stops[i]?.stay, stops[i]?.checkout);
+    return to ? { label: 'Directions', url: to } : undefined;
+  }
   if (s.kind === 'checkin') return s.link ? { label: 'Check in', url: s.link } : undefined;
   if (s.kind === 'leave' || s.kind === 'returnLeave' || s.kind === 'stopLeave') {
     const f = journey.f;

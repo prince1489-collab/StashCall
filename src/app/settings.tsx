@@ -195,7 +195,9 @@ export default function Settings() {
         </Text>
       </Section>
 
-      <Text style={styles.version}>StashCall {Constants.expoConfig?.version ?? ''} · tester build</Text>
+      <Text style={styles.version}>
+        StashCall {Constants.expoConfig?.version ?? ''} · Airport positions © OpenStreetMap contributors
+      </Text>
     </ScrollView>
   );
 }

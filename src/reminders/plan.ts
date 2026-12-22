@@ -10,6 +10,7 @@ import { formReminders, needsApplying, tripEntry } from '../domain/entry';
 import type { EntryCheck } from '../domain/entry';
 import { visaProgress, visaRows } from '../domain/visas';
 import { isInternational, passportRuleText, prepTasks, shortDate } from '../domain/prep';
+import { directionsTo } from '../domain/rides';
 import { withTraffic } from '../domain/traffic';
 import { followReminders } from '../domain/follow';
 import { upcomingTrips } from '../domain/trips';
@@ -278,9 +279,11 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
         title: 'Last check of the room',
         body: list ? `Have you got: ${list}?` : 'Check drawers, sockets, the safe and the bathroom.',
       };
+    case 'moveOn':
+      return { title: step.title.replace(/^Travel to/, 'Time to go to'), body: step.detail ? `${step.detail}.` : 'Time to move to your next stay.' };
     case 'stopPack':
       return {
-        title: 'Pack to move on',
+        title: step.title,
         body: list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.',
       };
     case 'stopWake': {
@@ -414,6 +417,13 @@ export function planPrepReminders(trip: Trip, prefs: PrepPrefs, now: Date): Plan
     );
 }
 
+/** Directions to a stop's stay, for a reminder's tap. */
+function directions(trip: Trip, stopId: string | undefined): { url?: string } {
+  const stop = trip.stops?.find((x) => x.id === stopId);
+  const url = directionsTo(stop?.stay, stop?.checkout);
+  return url ? { url } : {};
+}
+
 /** The moments that ring like an alarm: missing them means missing the flight. */
 const CRITICAL: StepKind[] = ['wake', 'leave', 'returnWake', 'returnLeave', 'stopWake', 'stopLeave', 'connection', 'returnConnection', 'stopConnection'];
 
@@ -448,6 +458,7 @@ export function planReminders(trip: Trip, items: Item[], now: Date, people: Pers
         critical: CRITICAL.includes(s.kind) && !s.gentle,
         tripId: trip.id,
         hasItems: names.length > 0,
+        ...(s.kind === 'moveOn' && directions(trip, s.stop)),
       };
     })
     .filter((r): r is PlannedReminder => r !== null);

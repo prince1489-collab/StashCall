@@ -135,13 +135,14 @@ export function nextUp(
   return phone.soon ? out.filter((t) => t.stopper) : out;
 }
 
-/** The leave time that matters next, when there is one to come. */
+/** The leave time that matters next, when there is one to come. A move across town counts too. */
 export function nextLeave(steps: TimelineStep[], now: Date): TimelineStep | undefined {
-  return steps.find((s) => ['leave', 'stopLeave', 'returnLeave'].includes(s.kind) && s.at.getTime() > now.getTime());
+  return steps.find((s) => ['leave', 'stopLeave', 'returnLeave', 'moveOn'].includes(s.kind) && s.at.getTime() > now.getTime());
 }
 
 /** Within two days of a leave alarm: when a phone that can't ring needs a red line, not a to-do. */
 export function leaveSoon(steps: TimelineStep[], now: Date): boolean {
-  const leave = nextLeave(steps, now);
+  // Only the ones that ring: a move by road is a quiet reminder.
+  const leave = steps.find((s) => ['leave', 'stopLeave', 'returnLeave'].includes(s.kind) && s.at.getTime() > now.getTime());
   return !!leave && leave.at.getTime() <= addMinutes(now, 48 * 60).getTime();
 }

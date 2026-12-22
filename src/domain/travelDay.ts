@@ -25,13 +25,21 @@ export interface TravelDay {
   steps: TimelineStep[];
 }
 
-/** The day's groups: the way there, each hotel checkout, each flight on to a stop, and the way home. */
+/**
+ * The day's groups: the way there, each hotel checkout, each flight on to a
+ * stop, and the way home. A move by road is one day: the sweep and checkout
+ * of the hotel left behind, the drive, and checking in at the next.
+ */
 export function groups(steps: TimelineStep[]): TimelineStep[][] {
   const day = steps.filter((s) => !BEFORE.includes(s.kind));
-  const key = (s: TimelineStep) => (HOTEL.includes(s.kind) ? `hotel:${s.stop ?? ''}` : s.stop ? `stop:${s.stop}` : s.home ? 'home' : 'out');
+  // The checkout that starts each move by road, by the stop being left.
+  const moves = new Map(
+    day.filter((s) => s.kind === 'moveOn').map((m) => [day.find((s) => s.kind === 'checkout' && s.at.getTime() === m.at.getTime())?.stop, m.stop]),
+  );
+  const key = (s: TimelineStep) => (HOTEL.includes(s.kind) && moves.has(s.stop) ? `stop:${moves.get(s.stop)}` : HOTEL.includes(s.kind) ? `hotel:${s.stop ?? ''}` : s.stop ? `stop:${s.stop}` : s.home ? 'home' : 'out');
   const out = new Map<string, TimelineStep[]>();
   for (const s of day) out.set(key(s), [...(out.get(key(s)) ?? []), s]);
-  return [...out.values()];
+  return [...out.values()].map((g) => g.sort((a, b) => a.at.getTime() - b.at.getTime()));
 }
 
 /**

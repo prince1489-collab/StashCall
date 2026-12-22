@@ -65,6 +65,15 @@ export function formatTripDays(trip: Trip, thisYear: number): string {
   return `${a.d} ${MONTH_SHORT[a.m]}${year(a.y)} – ${b.d} ${MONTH_SHORT[b.m]}${year(b.y)}`;
 }
 
+/** "7 to 13 Jan", "13 Jan to 1 Feb": from checking in to checking out. Just the checkout when that's all there is. */
+export function stayDates(from: string | undefined, to: string): string {
+  const part = (d: string) => ({ m: Number(d.slice(5, 7)) - 1, d: Number(d.slice(8, 10)) });
+  const b = part(to);
+  if (!from || from.slice(0, 10) === to.slice(0, 10)) return `Until ${b.d} ${MONTH_SHORT[b.m]}`;
+  const a = part(from);
+  return a.m === b.m ? `${a.d} to ${b.d} ${MONTH_SHORT[b.m]}` : `${a.d} ${MONTH_SHORT[a.m]} to ${b.d} ${MONTH_SHORT[b.m]}`;
+}
+
 /** "Pantnagar in December": named after where the journey ends, or undefined without a destination. */
 export function autoTripName(flight: Trip['flight'], cityOf: (code: string) => string | undefined): string | undefined {
   if (!flight?.destination) return undefined;
