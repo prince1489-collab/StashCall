@@ -84,7 +84,7 @@ export function nextUp(
           ? 'Applied for. Tick it off when it arrives'
           : rows.length === 1
             ? takes
-              ? `Takes ${takes.toLowerCase()}. No visa, no boarding`
+              ? `${/^usually/i.test(takes) ? takes : `Takes ${takes.toLowerCase()}`}. No visa, no boarding`
               : 'No visa, no boarding'
             : `Still to apply: ${list([...new Set(rows.filter((r) => r.state === 'needed').map((r) => r.name))])}`,
         stopper: true,

@@ -10,7 +10,7 @@ import { useAppData } from '../state/AppData';
 import { colors, fonts, space } from './theme';
 
 /** Today's one to-do list: up to three things, the most important first. */
-export function NextUpCard({ tasks, trip }: { tasks: NextUp[]; trip: Trip }) {
+export function NextUpCard({ tasks, trip, title = 'Next up' }: { tasks: NextUp[]; trip: Trip; title?: string }) {
   const { data, update, viewTrip } = useAppData();
   const [all, setAll] = useState(false);
   if (tasks.length === 0) return null;
@@ -52,8 +52,8 @@ export function NextUpCard({ tasks, trip }: { tasks: NextUp[]; trip: Trip }) {
   };
 
   return (
-    <View style={styles.card}>
-      <Text style={styles.title}>Next up</Text>
+    <View style={[styles.card, title === 'Next up' && styles.onToday]}>
+      <Text style={styles.title}>{title}</Text>
       {shown.map((t, i) => (
         <View key={t.key} style={[styles.row, i > 0 && styles.divider]}>
           <Pressable onPress={() => open(t)} style={styles.main} accessibilityRole="button">
@@ -87,8 +87,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     paddingHorizontal: space.l,
     paddingVertical: space.m,
-    marginTop: space.l,
   },
+  onToday: { marginTop: space.l },
   title: { fontSize: 18, fontFamily: fonts.bold, color: colors.text, marginBottom: space.xs },
   row: { paddingVertical: space.m },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },

@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import type { Href } from 'expo-router';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { arrivedWell } from '../domain/afterTrip';
 import { checkInPath } from '../domain/checkin';
 import { nextLeave } from '../domain/nextUp';
 import { stepAction } from '../domain/rides';
@@ -50,6 +51,7 @@ export function TravelDayCard({
   const position = day.steps.indexOf(s) + 1;
   const items = stepItemNames(trip, data.items, s, data.owners);
   const meId = data.meId;
+  const well = arrivedWell(trip, steps, data.items, data.owners, meId, now);
   const open = (url: string) => {
     if (url.startsWith('/')) router.push(url as Href);
     else Linking.openURL(url).catch(() => {});
@@ -64,6 +66,7 @@ export function TravelDayCard({
       </View>
       <Text style={styles.time}>{s.localTime}</Text>
       <Text style={styles.title}>{s.title}</Text>
+      {well ? <Text style={styles.leaveLine}>{well}</Text> : null}
       {s.detail ? <Text style={styles.detail}>{s.detail}</Text> : null}
       {items.length > 0 ? <Text style={styles.detail}>{items.join('  ·  ')}</Text> : null}
       {leave && leave !== s && leave !== day.then ? <Text style={styles.leaveLine}>{`${leave.title} at ${leave.localTime}`}</Text> : null}

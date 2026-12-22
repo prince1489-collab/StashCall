@@ -236,11 +236,13 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
   const find = (k: StepKind) => steps.find((s) => s.kind === k && s.stop === step.stop);
   const list = listItems(items);
   switch (step.kind) {
-    case 'pack':
+    case 'pack': {
+      const leave = find('leave');
       return {
         title: 'Time to pack',
-        body: list ? `Don't forget: ${list}.` : 'Pack tonight so tomorrow morning is calm.',
+        body: `${list ? `Don't forget: ${list}.` : 'Pack tonight so tomorrow morning is calm.'}${leave ? ` Leave home tomorrow at ${leave.localTime}.` : ''}`,
       };
+    }
     case 'wake': {
       const leave = find('leave');
       return { title: wakeTitle(step), body: leave ? `Leave home at ${leave.localTime}.` : 'Travel day.' };
@@ -266,11 +268,13 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
         }`,
       };
     }
-    case 'returnPack':
+    case 'returnPack': {
+      const leave = find('returnLeave');
       return {
         title: 'Pack to go home',
-        body: list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.',
+        body: `${list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.'}${leave ? ` Leave for the airport tomorrow at ${leave.localTime}.` : ''}`,
       };
+    }
     case 'returnWake': {
       const leave = find('returnLeave');
       return { title: wakeTitle(step), body: leave ? `Leave for the airport at ${leave.localTime}.` : 'Flying home today.' };
@@ -285,7 +289,8 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
     case 'stopPack': {
       // Moving across town: tomorrow's plan in one line.
       const move = find('moveOn');
-      const tomorrow = move ? ` Tomorrow: check out by ${move.localTime}${find('stayIn') ? `, check in from ${find('stayIn')!.localTime}` : ''}.` : '';
+      const leave = find('stopLeave');
+      const tomorrow = leave ? ` Leave tomorrow at ${leave.localTime}.` : move ? ` Tomorrow: check out by ${move.localTime}${find('stayIn') ? `, check in from ${find('stayIn')!.localTime}` : ''}.` : '';
       return {
         title: step.title,
         body: `${list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.'}${tomorrow}`,

@@ -41,10 +41,13 @@ export function matchingChoice(choices: GoingChoice[], going: string[]): GoingCh
   return choices.find((c) => same(c.ids, going));
 }
 
-/** Who a new trip starts with: the chosen default, or everyone. */
-export function newTripGoing(data: Pick<AppData, 'owners' | 'meId' | 'groups' | 'newTripGoing'>): string[] {
+/** Who a new trip starts with: the chosen default, else whoever went on the last trip, else everyone. */
+export function newTripGoing(data: Pick<AppData, 'owners' | 'meId' | 'groups' | 'newTripGoing' | 'trips'>): string[] {
   const pick = data.newTripGoing && goingChoices(data).find((c) => c.id === data.newTripGoing);
-  return pick ? pick.ids : data.owners.map((p) => p.id);
+  if (pick) return pick.ids;
+  const everyone = data.owners.map((p) => p.id);
+  const last = [...data.trips].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).pop()?.travellerIds?.filter((id) => everyone.includes(id));
+  return last && last.length > 0 ? last : everyone;
 }
 
 export function saveGroup(data: AppData, group: TravelGroup): AppData {

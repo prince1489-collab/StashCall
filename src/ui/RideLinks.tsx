@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
   button: { paddingHorizontal: space.s, paddingVertical: space.s, alignItems: 'center' },
   buttonDark: {},
   buttonText: { fontSize: 14, fontFamily: fonts.bold, color: colors.accent },
-  buttonTextDark: { color: colors.amber },
+  buttonTextDark: { color: '#fff' },
   onNavy: { color: '#fff' },
   onNavyMuted: { color: colors.onAccentMuted },
   hint: { fontSize: 13, color: colors.muted, marginTop: space.m },

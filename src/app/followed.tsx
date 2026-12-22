@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
   cardLabel: { fontSize: 12, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.onAccentMuted },
   big: { fontSize: 24, fontFamily: fonts.display, color: '#fff' },
   cardText: { fontSize: 15, color: colors.onAccentMuted },
-  cardStrong: { fontSize: 16, fontFamily: fonts.bold, color: colors.amber, marginTop: space.xs },
+  cardStrong: { fontSize: 16, fontFamily: fonts.bold, color: '#fff', marginTop: space.xs },
   cardLink: { fontSize: 15, color: '#fff', fontWeight: '600', marginTop: space.s },
   inner: { padding: space.l, gap: 2 },
   line: { fontSize: 15, color: colors.text, marginTop: 2 },

@@ -32,7 +32,7 @@ describe('planReminders', () => {
   it('plans pack, wake, leave (with the last check) and sweep with their items', () => {
     const r = planReminders(trip, items, new Date('2026-11-20T00:00:00Z'));
     expect(r.map((x) => x.kind)).toEqual(['pack', 'wake', 'leave', 'sweep']);
-    expect(r[0].body).toBe("Don't forget: Passports, Glasses and Phone charger.");
+    expect(r[0].body).toMatch(/^Don't forget: Passports, Glasses and Phone charger\. Leave home tomorrow at \d\d:\d\d\.$/);
     expect(r[1].body).toBe('Leave home at 06:00.');
     expect(r[2].body).toBe('Your flight departs at 10:00. Check you have: Passports, Glasses and Phone charger.');
     expect(r[2].doneKind).toBe('leaveCheck');
@@ -62,7 +62,7 @@ describe('planReminders', () => {
 
   it('still reminds with no items saved', () => {
     const r = planReminders({ ...trip, itemIds: [] }, [], new Date('2026-11-20T00:00:00Z'));
-    expect(r[0].body).toBe('Pack tonight so tomorrow morning is calm.');
+    expect(r[0].body).toMatch(/^Pack tonight so tomorrow morning is calm\. Leave home tomorrow at/);
   });
 });
 

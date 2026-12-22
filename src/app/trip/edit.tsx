@@ -171,7 +171,7 @@ export default function EditTrip() {
   // Ticket screenshots added on this screen. They're deleted again if the
   // trip isn't saved, so a cancelled form leaves nothing behind.
   // Who is going: everyone unless the trip says otherwise. A new trip starts
-  // with the choice set in People (Just me, a group), or everyone.
+  // with the choice set in Family (Just me, a group), or last trip's people.
   const [going, setGoing] = useState<string[]>(() =>
     existing ? (existing.travellerIds ?? data.owners.map((p) => p.id)) : newTripGoing(data),
   );

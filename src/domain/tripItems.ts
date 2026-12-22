@@ -1,4 +1,3 @@
-import { riskyFirst } from './afterTrip';
 import { itemsForMoment } from './items';
 import { itemGoes, remindsHere } from './people';
 import { isDomestic } from './prep';
@@ -21,6 +20,11 @@ export function tripItems(trip: Trip, items: Item[], people: Person[] = []): Ite
   return onTrip
     .filter((i) => !(untouched(i) && ABROAD_ONLY.has(i.presetId!)))
     .map((i) => (untouched(i) && i.presetId === 'passport' ? { ...i, name: 'Photo ID' } : i));
+}
+
+/** Things that nearly got left behind before come first, the rest as they were. */
+export function riskyFirst(items: Item[]): Item[] {
+  return [...items].sort((a, b) => (b.nearlyLeft ?? 0) - (a.nearlyLeft ?? 0));
 }
 
 /** The trip's items that a reminder step covers. */
