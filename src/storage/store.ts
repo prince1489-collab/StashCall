@@ -39,10 +39,8 @@ export interface AppData {
   home?: Place;
   /** Booking references and surname for filling in online check-in. On this phone only, never shared. */
   checkIn?: CheckInDetails;
-  /** Pin prompts waved away with "Not now": "home", "stay:<trip id>". On this phone only. */
+  /** Things on Next up waved away with "Not now": "home", "stay:<trip id>", "backup". On this phone only. */
   pinPromptsDismissed?: string[];
-  /** The "Finish setting up" card on Today was hidden. On this phone only. */
-  setupHidden?: boolean;
   /** The "Make sure it rings" check has been seen. On this phone only. */
   alarmsChecked?: boolean;
   /** Live drive times to the airport, by "tripId:out" or "tripId:home". On this phone only. */

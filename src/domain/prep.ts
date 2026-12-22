@@ -3,8 +3,9 @@ import { DEFAULTS } from './defaults';
 import { entryStatus, needsApplying, tripEntry } from './entry';
 import type { TripEntry } from './entry';
 import { firstPassport, isGoing, travellers } from './people';
+import { visaRows, visasSorted } from './visas';
 import { addMinutes, instantToZoned, zonedToInstant } from './time';
-import type { InsuranceCover, Item, LocalDate, Ticket, LocalDateTime, PrepKind, PrepStatus, Trip } from './types';
+import type { InsuranceCover, Item, LocalDate, Ticket, LocalDateTime, PrepKind, PrepStatus, Trip, VisaState } from './types';
 
 /**
  * "Before you go": things to sort out in the weeks before a trip, which
@@ -102,12 +103,17 @@ function nextEvening(from: Date, timeZone: string, evening: string): Date {
  * the plan doesn't move every time the app opens. A trip booked later than
  * the first reminder day gets it the evening after it was added.
  */
-function reminderTimes(trip: Trip, kind: PrepKind, days: number[] = REMIND_DAYS[kind]): { times: Date[]; timeZone: string } {
+function reminderTimes(trip: Trip, kind: PrepKind, days: number[] = REMIND_DAYS[kind], atOnce = false): { times: Date[]; timeZone: string } {
   const start = travelStart(trip);
   if (!start) return { times: [], timeZone: 'UTC' };
   const added = new Date(trip.createdAt);
   const latest = addMinutes(start.at, -12 * 60);
   const times: Date[] = [];
+  // Known to be needed: a first word the evening after the trip is added, however far off it is.
+  if (atOnce && !Number.isNaN(added.getTime())) {
+    const first = nextEvening(addMinutes(added, 60), start.timeZone, start.evening);
+    if (first.getTime() <= latest.getTime()) times.push(first);
+  }
   for (const d of days) {
     let at = zonedToInstant(`${daysBefore(start.local, d)}T${start.evening}`, start.timeZone);
     if (at.getTime() < added.getTime()) at = nextEvening(addMinutes(added, 60), start.timeZone, start.evening);
@@ -157,8 +163,8 @@ export function addMonths(date: LocalDate, months: number): LocalDate {
 export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
   const tasks: PrepTask[] = [];
   const dates = tripDates(trip);
-  const task = (kind: PrepKind, title: string, status: PrepTask['status'], extra: Partial<PrepTask> = {}, days?: number[]): PrepTask => {
-    const r = reminderTimes(trip, kind, days);
+  const task = (kind: PrepKind, title: string, status: PrepTask['status'], extra: Partial<PrepTask> = {}, days?: number[], atOnce = false): PrepTask => {
+    const r = reminderTimes(trip, kind, days, atOnce);
     return { kind, title, status, remindAt: r.times, timeZone: r.timeZone, ...extra };
   };
 
@@ -181,20 +187,26 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
   if (isInternational(trip)) {
     // Visa: sorted, unless it runs out before the trip ends. Unanswered,
     // it's ticked off when every passport going needs nothing applied for.
-    const visaShort = trip.prep?.visa === 'done' && !!trip.visaExpires && !!dates && trip.visaExpires < dates.end;
+    const visaShort = (trip.prep?.visa === 'done' || !!trip.visas) && !!trip.visaExpires && !!dates && trip.visaExpires < dates.end;
     const entry = tripEntry(trip, prefs);
     const unanswered = entryStatus(entry) === 'clear' ? 'covered' : 'todo';
+    // Once anyone's own row has been answered, the rows decide: a "got it"
+    // for the family doesn't hide the child nobody applied for.
+    const rows = visaRows(trip, entry);
+    const byPerson = trip.visas && rows.some((r) => trip.visas![r.key]) ? (visasSorted(rows, entry) ? 'done' : 'todo') : undefined;
+    const answer = trip.prep?.visa === 'notNeeded' ? 'notNeeded' : (byPerson ?? trip.prep?.visa);
     tasks.push(
       task(
         'visa',
         'Visa and entry rules',
-        visaShort ? 'todo' : (trip.prep?.visa ?? unanswered),
+        visaShort ? 'todo' : (answer ?? unanswered),
         {
           date: trip.visaExpires,
           entry,
           ...(visaShort && { problem: 'visaExpires' as const }),
         },
         visaShort ? undefined : visaDays(entry),
+        !visaShort && entry.checks.some(needsApplying),
       ),
     );
 
@@ -244,17 +256,24 @@ export function prepTasks(trip: Trip, prefs: PrepPrefs): PrepTask[] {
   return tasks;
 }
 
+/** How often a visa still to sort is brought up again, in days. */
+const VISA_EVERY_DAYS = 3;
+/** At most this many: phones limit how many reminders an app can queue. */
+const VISA_REMINDERS = 10;
+
 /**
- * When to remind about a visa StashCall knows is needed: when the slowest
- * one should be started, then again about a third of that time later,
- * at least a week before. Unknown: the usual 6 weeks and 10 days.
+ * When to remind about a visa StashCall knows is needed: from the day the
+ * slowest one should be started, every few days until it's ticked off, as
+ * no visa means no trip. Unknown: the usual 6 weeks and 10 days.
  */
 function visaDays(entry: TripEntry): number[] | undefined {
   const leads = entry.checks.filter(needsApplying).map((c) => c.rule!.apply?.leadDays ?? 0);
   if (leads.length === 0) return undefined;
   const lead = Math.max(...leads);
-  const again = Math.max(7, Math.round(lead / 3));
-  return again < lead ? [lead, again] : [lead];
+  const every = Math.max(VISA_EVERY_DAYS, Math.ceil(lead / VISA_REMINDERS));
+  const days: number[] = [];
+  for (let d = lead; d > 0; d -= every) days.push(d);
+  return days.length > 0 ? days : [1];
 }
 
 interface PassportRule {
@@ -324,6 +343,21 @@ export function setPrep(data: AppData, tripId: string, kind: PrepKind, status: P
       return { ...t, prep, itemIds, passportCheckedFor: status ? prepTasks({ ...t, passportCheckedFor: undefined }, data).find((x) => x.kind === 'passport')?.ackKey : undefined };
     }),
   };
+}
+
+/**
+ * One person's visa: applied for, or in hand. Once everyone's is, the
+ * packing list gets the visas, as when the whole task is ticked off.
+ */
+export function setVisa(data: AppData, tripId: string, key: string, state: VisaState, newId: () => string, now = new Date()): AppData {
+  const trips = data.trips.map((t) => (t.id === tripId ? { ...t, visas: { ...t.visas, [key]: { state, at: now.toISOString() } } } : t));
+  const next = { ...data, trips };
+  const trip = trips.find((t) => t.id === tripId);
+  if (!trip) return data;
+  const entry = tripEntry(trip, data);
+  const sorted = visasSorted(visaRows(trip, entry), entry);
+  if (sorted) return setPrep(next, tripId, 'visa', 'done', newId, now);
+  return trip.prep?.visa === 'done' ? setPrep(next, tripId, 'visa', undefined, newId, now) : next;
 }
 
 /** Where a task's document photos live: the household policy, or the trip. */

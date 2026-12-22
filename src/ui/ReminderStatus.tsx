@@ -8,7 +8,7 @@ import { openAlarmSoundSettings, sendTestReminder } from '../reminders/schedule'
 import { colors, space } from './theme';
 
 /** Shows whether reminders are set, fixes permission problems, and offers a test. */
-export function ReminderStatus({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
+export function ReminderStatus() {
   const { permission, exact, alarm, scheduled, askPermission, askExact } = useReminders();
   const openAlarmSettings = () => openAlarmSoundSettings(Constants.expoConfig?.android?.package ?? 'com.stashcall.app');
 
@@ -60,17 +60,12 @@ export function ReminderStatus({ problemsOnly = false }: { problemsOnly?: boolea
             Open alarm settings
           </Text>
         ) : null}
-        {!problemsOnly ? (
-          <Text style={styles.link} accessibilityRole="button" onPress={test}>
-            Send a test reminder
-          </Text>
-        ) : null}
+        <Text style={styles.link} accessibilityRole="button" onPress={test}>
+          Send a test reminder
+        </Text>
       </View>
     );
   }
-
-  // Today only speaks up when reminders might not arrive.
-  if (problemsOnly && exact) return null;
 
   return (
     <View style={styles.card}>

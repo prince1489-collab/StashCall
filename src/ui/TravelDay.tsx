@@ -3,6 +3,7 @@ import type { Href } from 'expo-router';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { checkInPath } from '../domain/checkin';
+import { nextLeave } from '../domain/nextUp';
 import { stepAction } from '../domain/rides';
 import { stepFlight, toggleStep } from '../domain/stepsDone';
 import type { TravelDay } from '../domain/travelDay';
@@ -44,6 +45,8 @@ export function TravelDayCard({
   const places = { home: data.home, stay: trip.stay };
   const flight = s.kind === 'checkin' ? stepFlight(s) : undefined;
   const action = flight && s.link ? { label: 'Check in', url: checkInPath(trip.id, flight) } : stepAction(s, steps, trip, data.driverTemplates, places);
+  // Whatever is next, the time to walk out of the door stays in sight.
+  const leave = nextLeave(day.steps, now);
   const position = day.steps.indexOf(s) + 1;
   const items = stepItemNames(trip, data.items, s, data.owners);
   const meId = data.meId;
@@ -57,12 +60,13 @@ export function TravelDayCard({
         <Text style={styles.label}>
           Travel day · step {position} of {day.steps.length}
         </Text>
-        <Text style={styles.countdown}>{countdown(s.at, now)}</Text>
+        <Text style={[styles.countdown, s.at.getTime() - now.getTime() <= 60 * 60_000 && styles.countdownNow]}>{countdown(s.at, now)}</Text>
       </View>
       <Text style={styles.time}>{s.localTime}</Text>
       <Text style={styles.title}>{s.title}</Text>
       {s.detail ? <Text style={styles.detail}>{s.detail}</Text> : null}
       {items.length > 0 ? <Text style={styles.detail}>{items.join('  ·  ')}</Text> : null}
+      {leave && leave !== s && leave !== day.then ? <Text style={styles.leaveLine}>{`${leave.title} at ${leave.localTime}`}</Text> : null}
       <View style={styles.buttons}>
         {action ? (
           <Pressable style={styles.action} onPress={() => open(action.url)} accessibilityRole="button">
@@ -106,8 +110,8 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.s },
   label: { color: colors.onAccentMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.8, flexShrink: 1 },
   countdown: {
-    backgroundColor: colors.amber,
-    color: colors.text,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    color: '#fff',
     fontSize: 12,
     fontWeight: '700',
     borderRadius: 999,
@@ -115,6 +119,8 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     overflow: 'hidden',
   },
+  countdownNow: { backgroundColor: colors.amber, color: colors.text },
+  leaveLine: { color: '#fff', fontSize: 17, fontFamily: fonts.bold, marginTop: space.s },
   time: { color: '#fff', fontSize: 72, fontFamily: fonts.display, letterSpacing: -2, marginTop: space.s, fontVariant: ['tabular-nums'] },
   title: { color: '#fff', fontSize: 24, fontFamily: fonts.bold },
   detail: { color: colors.onAccentMuted, fontSize: 15, lineHeight: 21, marginTop: space.xs },

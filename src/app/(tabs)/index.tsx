@@ -12,63 +12,49 @@ import { itemCountLabel, stepItemNames, stepItems } from '../../domain/tripItems
 import { useNow } from '../../hooks/useNow';
 import { sendFeedback } from '../../feedback/sendFeedback';
 import { useAppData } from '../../state/AppData';
-import { BeforeYouGo } from '../../ui/BeforeYouGo';
 import { Checklist } from '../../ui/Checklist';
-import { Logo } from '../../ui/Icons';
-import { PinPrompts } from '../../ui/PinPrompts';
+import { AlarmWarning } from '../../ui/AlarmWarning';
+import { useAlarmChecks } from '../../ui/AlarmCheck';
+import { NextUpCard } from '../../ui/NextUpCard';
+import { Welcome } from '../../ui/Welcome';
 import { ReportsPrompt } from '../../ui/ReportsPrompt';
 import { PrimaryButton, formatLocalDate } from '../../ui/Form';
-import { ReminderStatus } from '../../ui/ReminderStatus';
-import { SetupCard } from '../../ui/SetupCard';
 import { BoardingPasses } from '../../ui/BoardingPasses';
 import { FamilyStatus } from '../../ui/FamilyStatus';
 import { Tickets } from '../../ui/Tickets';
 import { TravelDayCard, countdown } from '../../ui/TravelDay';
 import { travelDay } from '../../domain/travelDay';
+import { leaveSoon, nextLeave, nextUp } from '../../domain/nextUp';
+import { pastTrips } from '../../domain/trips';
+import { useSync } from '../../sync/SyncProvider';
 import { colors, fonts, space } from '../../ui/theme';
 
 /** How close the next step must be before Today shows it in full, with tickets. */
 const SOON_MS = 24 * 60 * 60 * 1000;
 
-const HOW_IT_WORKS = [
-  { title: 'Add your trip', text: 'A screenshot of your booking, or just the flight number.' },
-  { title: 'Pick what you tend to forget', text: 'Passports, chargers, glasses, the kids\' toys.' },
-  { title: 'Get reminders that ring', text: 'Pack the night before, a last check as you leave.' },
-];
+/** Amber means act now: the next step is within the hour. */
+const ACT_NOW_MS = 60 * 60 * 1000;
+
+const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
+/** Whole days from today to a step, on the step's own calendar. */
+function daysUntil(at: Date, timeZone: string, now: Date): number {
+  const day = (d: Date) => Date.parse(`${instantToZoned(d, timeZone).slice(0, 10)}T00:00:00Z`);
+  return Math.round((day(at) - day(now)) / 86400_000);
+}
 
 export default function Today() {
   // Shown as this phone's person travels it, with their own flights.
   // Today follows the next trip coming up, whichever trip the Trip tab is showing.
   const { data, myComingTrip: currentTrip, ready, update, viewTrip } = useAppData();
+  const sync = useSync();
+  const alarmsOk = useAlarmChecks().every((c) => c.ok);
   const now = useNow();
   const [showItems, setShowItems] = useState(false);
   if (!ready) return null;
 
   if (!currentTrip) {
-    return (
-      <ScrollView contentContainerStyle={styles.empty}>
-        <View style={styles.brandRow}>
-          <Logo size={44} />
-          <Text style={styles.brand}>StashCall</Text>
-        </View>
-        <InboxBanner />
-        <Text style={styles.emptyTitle}>Never leave the important things behind.</Text>
-        <View style={styles.steps}>
-          {HOW_IT_WORKS.map((s, i) => (
-            <View key={s.title} style={styles.step}>
-              <Text style={styles.stepNum}>{i + 1}</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.stepTitle}>{s.title}</Text>
-                <Text style={styles.stepText}>{s.text}</Text>
-              </View>
-            </View>
-          ))}
-        </View>
-        <PrimaryButton label="Add your first trip" onPress={() => router.push({ pathname: '/trip/edit', params: { new: '1' } })} />
-        <Text style={styles.tip}>Or share a booking screenshot or PDF to StashCall from any app.</Text>
-        <ReportsPrompt />
-      </ScrollView>
-    );
+    return <Welcome />;
   }
 
   const steps = buildTimeline(currentTrip);
@@ -85,10 +71,14 @@ export default function Today() {
   const isDone = (s: (typeof steps)[number]) => !!stepDone(currentTrip, data.meId, s, steps);
   const day = travelDay(steps, now, isDone);
 
+  // Two days or less to a leave alarm this phone can't be sure to ring.
+  const alarmRisk = !alarmsOk && leaveSoon(steps, now);
+
   if (day) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.tripName}>{currentTrip.name}</Text>
+        {alarmRisk ? <AlarmWarning /> : null}
         {open && openItems.length > 0 ? (
           <Checklist
             title={open.title}
@@ -101,16 +91,33 @@ export default function Today() {
         <TravelDayCard trip={currentTrip} steps={steps} day={day} now={now} />
         <FamilyStatus trip={currentTrip} now={now} />
         <BoardingPasses trip={currentTrip} compact />
-        <ReminderStatus problemsOnly />
       </ScrollView>
     );
   }
 
+  const leave = nextLeave(steps, now);
+  // From the day before, the time to leave is the biggest thing here, whatever comes first.
+  const leaveDay = leave && daysUntil(leave.at, leave.timeZone, now);
+  const leaveLed = leave && leave !== next && leaveDay !== undefined && leaveDay <= 1;
+  const tasks = next
+    ? nextUp(
+        currentTrip,
+        data.trips.find((t) => t.id === currentTrip.id) ?? currentTrip,
+        data,
+        { alarmsOk: alarmRisk || (alarmsOk && !!data.alarmsChecked), backedUp: !!sync.backupEmail || sync.status === 'not-set-up', soon },
+        now,
+      )
+    : [];
+  const openTrip = () => {
+    viewTrip(currentTrip.id);
+    router.navigate('/trip');
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.tripName}>{currentTrip.name}</Text>
+      {alarmRisk ? <AlarmWarning /> : null}
       <InboxBanner />
-      <ReportsPrompt />
       {open && openItems.length > 0 ? (
         <Checklist
           title={open.title}
@@ -123,11 +130,13 @@ export default function Today() {
       {next && soon ? (
         <View style={styles.nextCard}>
           <View style={styles.nextTop}>
-            <Text style={styles.nextLabel}>Next · {formatLocalDate(instantToZoned(next.at, next.timeZone))}</Text>
-            <Text style={styles.countdown}>{countdown(next.at, now)}</Text>
+            <Text style={styles.nextLabel}>
+              {leaveLed ? leave.title : 'Next'} · {formatLocalDate(instantToZoned((leaveLed ? leave : next).at, (leaveLed ? leave : next).timeZone))}
+            </Text>
+            <Text style={[styles.countdown, next.at.getTime() - now.getTime() <= ACT_NOW_MS && styles.countdownNow]}>{countdown((leaveLed ? leave : next).at, now)}</Text>
           </View>
-          <Text style={styles.nextTime}>{next.localTime}</Text>
-          <Text style={styles.nextTitle}>{next.title}</Text>
+          <Text style={styles.nextTime}>{(leaveLed ? leave : next).localTime}</Text>
+          <Text style={styles.nextTitle}>{leaveLed ? `Before then: ${lower(next.title)} at ${next.localTime}, ${countdown(next.at, now)}` : next.title}</Text>
           {nextNames.length > 0 ? (
             <Pressable onPress={() => setShowItems((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: showItems }}>
               <Text style={styles.count}>
@@ -138,24 +147,20 @@ export default function Today() {
           ) : null}
         </View>
       ) : next ? (
-        <View style={styles.quiet}>
-          <Text style={styles.quietTitle}>Nothing to do today</Text>
+        <Pressable style={styles.quiet} onPress={openTrip} accessibilityRole="button" accessibilityHint="See the whole plan">
+          <Text style={styles.quietLabel}>{leave ? leave.title : next.title}</Text>
+          <Text style={styles.quietTime}>{(leave ?? next).localTime}</Text>
           <Text style={styles.quietText}>
-            Next: {next.title.toLowerCase()} on {formatLocalDate(instantToZoned(next.at, next.timeZone))} at {next.localTime},{' '}
-            {countdown(next.at, now)}.
-            {nextNames.length > 0 ? ` ${itemCountLabel(next, nextNames.length)}.` : ''}
+            {formatLocalDate(instantToZoned((leave ?? next).at, (leave ?? next).timeZone))}, {countdown((leave ?? next).at, now)}
           </Text>
-          <Text
-            style={styles.nudgeLink}
-            onPress={() => {
-              viewTrip(currentTrip?.id);
-              router.navigate('/trip');
-            }}
-            accessibilityRole="button"
-          >
-            See the whole plan
-          </Text>
-        </View>
+          {leave && next !== leave ? (
+            <Text style={styles.quietText}>
+              First: {lower(next.title)}, {formatLocalDate(instantToZoned(next.at, next.timeZone))} at {next.localTime}.
+            </Text>
+          ) : null}
+          {tasks.length === 0 ? <Text style={styles.allSet}>You're all set for now.</Text> : null}
+          <Text style={styles.nudgeLink}>See the whole plan ›</Text>
+        </Pressable>
       ) : (
         <View style={styles.overBox}>
           <Text style={styles.emptyText}>This trip is over.</Text>
@@ -165,13 +170,12 @@ export default function Today() {
           />
         </View>
       )}
-      {next ? <SetupCard /> : null}
-      {next ? <PinPrompts trip={currentTrip} now={now} /> : null}
       <FamilyStatus trip={currentTrip} now={now} />
-      {next ? <BeforeYouGo trip={currentTrip} compact /> : null}
+      <NextUpCard tasks={tasks} trip={currentTrip} />
       {soon ? <BoardingPasses trip={currentTrip} compact /> : null}
       {soon ? <Tickets trip={currentTrip} compact /> : null}
-      <ReminderStatus problemsOnly />
+      {/* Asked once there's something worth reporting on: after a first finished trip. */}
+      {!soon && pastTrips(data.trips, now).length > 0 ? <ReportsPrompt /> : null}
       <Text style={styles.footerLink} onPress={sendFeedback} accessibilityRole="button">
         Send feedback
       </Text>
@@ -187,8 +191,8 @@ const styles = StyleSheet.create({
   nextTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.s },
   nextLabel: { color: colors.onAccentMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.8, flexShrink: 1 },
   countdown: {
-    backgroundColor: colors.amber,
-    color: colors.text,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    color: '#fff',
     fontSize: 12,
     fontWeight: '700',
     borderRadius: 999,
@@ -196,6 +200,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     overflow: 'hidden',
   },
+  countdownNow: { backgroundColor: colors.amber, color: colors.text },
   nextTime: { color: '#fff', fontSize: 60, fontFamily: fonts.display, letterSpacing: -2, marginTop: space.s, fontVariant: ['tabular-nums'] },
   nextTitle: { color: '#fff', fontSize: 20, fontFamily: fonts.bold },
   count: { color: '#fff', fontSize: 15, fontWeight: '600', marginTop: space.m },
@@ -208,29 +213,11 @@ const styles = StyleSheet.create({
     padding: space.xl,
     gap: space.s,
   },
-  quietTitle: { fontSize: 22, fontFamily: fonts.display, color: colors.text },
+  quietLabel: { fontSize: 15, fontWeight: '600', color: colors.muted },
+  quietTime: { fontSize: 44, lineHeight: 50, fontFamily: fonts.display, letterSpacing: -1, color: colors.text, fontVariant: ['tabular-nums'] },
+  allSet: { fontSize: 15, color: colors.done, fontWeight: '600' },
   quietText: { fontSize: 15, color: colors.muted, lineHeight: 22 },
-  empty: { flexGrow: 1, justifyContent: 'center', padding: space.xl, gap: space.l },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: space.m },
-  brand: { fontSize: 22, fontFamily: fonts.display, color: colors.accent },
-  emptyTitle: { fontSize: 28, fontFamily: fonts.display, color: colors.text },
   overBox: { gap: space.l },
-  steps: { gap: space.l },
-  step: { flexDirection: 'row', gap: space.m, alignItems: 'flex-start' },
-  stepNum: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.amber,
-    color: colors.text,
-    fontWeight: '700',
-    textAlign: 'center',
-    lineHeight: 28,
-    overflow: 'hidden',
-  },
-  stepTitle: { fontSize: 17, fontWeight: '600', color: colors.text },
-  stepText: { fontSize: 15, color: colors.muted, lineHeight: 21, marginTop: 2 },
-  tip: { fontSize: 15, color: colors.muted, lineHeight: 21, textAlign: 'center' },
   nudgeLink: { fontSize: 16, color: colors.accent, fontWeight: '600', marginTop: space.xs },
   emptyText: { fontSize: 16, color: colors.muted, lineHeight: 22 },
 });

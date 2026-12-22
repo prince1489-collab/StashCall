@@ -6,8 +6,9 @@ import { needsApplying } from '../domain/entry';
 import type { EntryCheck } from '../domain/entry';
 import type { EntryNeed } from '../domain/entryRules';
 import { passportIsTheirs, updatePerson } from '../domain/people';
-import { addDoc, docsFor, monthsText, passportRuleText, prepTasks, removeDoc, setPrep, shortDate } from '../domain/prep';
+import { addDoc, docsFor, monthsText, passportRuleText, prepTasks, removeDoc, setPrep, setVisa, shortDate } from '../domain/prep';
 import type { PrepTask } from '../domain/prep';
+import { visaProgress, visaRows } from '../domain/visas';
 import { instantToZoned } from '../domain/time';
 import type { InsuranceCover, PrepKind, PrepStatus, Trip } from '../domain/types';
 import { useAppData } from '../state/AppData';
@@ -20,6 +21,7 @@ import { askEntryAI } from '../entry/askAI';
 import { aiKey } from '../domain/entry';
 import { supabase } from '../sync/client';
 import { formatLocalDate, pickDate } from './Form';
+import { VisaPeople } from './VisaPeople';
 import { colors, space } from './theme';
 
 export const COVER_LABELS: Record<InsuranceCover, string> = {
@@ -56,6 +58,7 @@ function applyTitle(needed: EntryCheck[]): string {
   if (needed.length === 1) {
     const c = needed[0];
     const word = NEED_WORDS[c.rule!.need] ?? 'visa';
+    if (c.names.length > 1) return `${countryName(c.country)} ${word} for ${c.names.length} people`;
     return `Get your ${countryName(c.country)} ${word}`;
   }
   return `Sort out ${needed.length} visas`;
@@ -69,7 +72,7 @@ function namesList(names: string[]): string {
 type Picking = { kind: 'passport'; personId?: string; name?: string } | { kind: 'country' };
 
 /** What to show for each task, and what its buttons do. */
-function describe(t: PrepTask, data: AppData, act: {
+function describe(t: PrepTask, trip: Trip, data: AppData, act: {
   set: (kind: PrepKind, status: PrepStatus | undefined) => void;
   patch: (fn: (d: AppData) => AppData) => void;
   pick: (p: Picking) => void;
@@ -153,6 +156,14 @@ function describe(t: PrepTask, data: AppData, act: {
       if (t.status === 'todo') {
         const needed = entry?.checks.filter(needsApplying) ?? [];
         const lead = Math.max(0, ...needed.map((c) => c.rule!.apply?.leadDays ?? 0));
+        const rows = entry ? visaRows(trip, entry) : [];
+        const unknown = (entry?.missing ?? []).map((m) => m.name).filter((n): n is string => !!n);
+        if (rows.length > 0)
+          return {
+            title: applyTitle(needed),
+            hint: [visaProgress(rows), unknown.length > 0 && `Passport not known yet: ${namesList(unknown)}.`, when].filter(Boolean).join(' '),
+            choices: [...pickPassport, { label: 'Nobody needs one', onPress: () => act.set('visa', 'notNeeded') }],
+          };
         if (needed.length > 0)
           return {
             title: applyTitle(needed),
@@ -250,19 +261,13 @@ function describe(t: PrepTask, data: AppData, act: {
   }
 }
 
-/**
- * Travel insurance, visas and passports: things to sort in the weeks before
- * a trip. `compact` shows only open tasks, without photos, and hides the
- * card when nothing is left.
- */
-export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }) {
+/** Travel insurance, visas and passports: things to sort in the weeks before a trip. */
+export function BeforeYouGo({ trip }: { trip: Trip }) {
   const { data, update } = useAppData();
   const [picking, setPicking] = useState<Picking | null>(null);
   // Done items fold to their title and one line; "Details" opens the rest.
   const [opened, setOpened] = useState<string[]>([]);
   const tasks = prepTasks(trip, data);
-  const open = tasks.filter((t) => t.status === 'todo');
-  if (compact && open.length === 0) return null;
 
   const act = {
     set: (kind: PrepKind, status: PrepStatus | undefined) => update((d) => setPrep(d, trip.id, kind, status, newId)),
@@ -295,12 +300,11 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
       update((d) => ({ ...d, passportCountry: code }));
     }
   };
-  const shown = compact ? open : tasks;
 
   return (
     <View style={styles.card}>
       <Text style={styles.heading}>Before you go</Text>
-      {shown.map((t) => {
+      {tasks.map((t) => {
         if (t.kind === 'insurance' && !data.insurance && t.status === 'todo') {
           return (
             <View key={t.kind} style={styles.task}>
@@ -314,7 +318,7 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
             </View>
           );
         }
-        const v = describe(t, data, act);
+        const v = describe(t, trip, data, act);
         const done = t.status !== 'todo';
         const docPhotos = v.docs ? docsFor(data, trip, v.docs) : [];
         const folded = done && !opened.includes(t.kind);
@@ -323,7 +327,7 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
           <View key={t.kind} style={styles.task}>
             <Pressable
               style={styles.row}
-              onPress={() => (t.status === 'covered' || t.optional || (t.problem && !done) ? undefined : act.set(t.kind, done ? undefined : 'done'))}
+              onPress={() => (t.status === 'covered' || t.optional || (t.problem && !done) || (t.kind === 'visa' && !!t.entry && visaRows(trip, t.entry).length > 0) ? undefined : act.set(t.kind, done ? undefined : 'done'))}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: done }}
               accessibilityLabel={v.title}
@@ -336,7 +340,7 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
                 <Text style={styles.hint}>{v.hint.trim()}</Text>
               </View>
             </Pressable>
-            {!compact && done && hasMore ? (
+            {done && hasMore ? (
               <Text
                 style={styles.details}
                 onPress={() => setOpened((o) => (o.includes(t.kind) ? o.filter((k) => k !== t.kind) : [...o, t.kind]))}
@@ -353,13 +357,18 @@ export function BeforeYouGo({ trip, compact }: { trip: Trip; compact?: boolean }
                 ))}
               </View>
             ) : null}
+            {t.kind === 'visa' && t.entry && !folded && t.status !== 'notNeeded' && visaRows(trip, t.entry).length > 0 ? (
+              <View style={styles.docs}>
+                <VisaPeople rows={visaRows(trip, t.entry)} onSet={(key, state) => update((d) => setVisa(d, trip.id, key, state, newId))} />
+              </View>
+            ) : null}
             {t.kind === 'visa' && t.entry && t.status !== 'notNeeded' && !folded ? (
               <View style={styles.docs}>
-                <EntryInfo entry={t.entry} compact={compact} onAskAI={sb ? askAI : undefined} />
+                <EntryInfo entry={t.entry} onAskAI={sb ? askAI : undefined} />
               </View>
             ) : null}
             {/* Photos already added stay in view; an empty "+ Photo" waits behind Details. */}
-            {v.docs && !compact && (!folded || docPhotos.length > 0) ? (
+            {v.docs && (!folded || docPhotos.length > 0) ? (
               <View style={styles.docs}>
                 <DocPhotos
                   label={v.docs === 'visa' ? 'visa' : 'insurance policy'}

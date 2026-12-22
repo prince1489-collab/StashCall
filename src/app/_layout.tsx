@@ -73,6 +73,7 @@ export default function RootLayout() {
                 <Stack.Screen name="checkin" options={{ title: 'Check in' }} />
                 <Stack.Screen name="join" options={{ headerShown: false }} />
                 <Stack.Screen name="follow" options={{ title: 'Follow a trip' }} />
+                <Stack.Screen name="before" options={{ title: 'Before you go' }} />
                 <Stack.Screen name="alarms" options={{ title: 'Check alarms' }} />
                 <Stack.Screen name="ready" options={{ title: 'Your plan is ready' }} />
                 <Stack.Screen name="followed" options={{ title: 'Following' }} />

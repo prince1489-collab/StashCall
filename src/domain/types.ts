@@ -214,6 +214,8 @@ export interface Trip {
   docs?: Partial<Record<'insurance' | 'visa', Ticket[]>>;
   /** The passport ("person:date") the passport answer was given for. */
   passportCheckedFor?: string;
+  /** How far each person's visa has got, by "personId:country" (see domain/visas). */
+  visas?: Record<string, { state: VisaState; at: string }>;
   /** When the visa for this trip runs out, if the user told us. */
   visaExpires?: LocalDate;
   /** Countries picked by hand for flights that don't say where they land (ISO codes), added to the flights' own. */
@@ -346,6 +348,9 @@ export type LocalDate = string;
 export type InsuranceCover = 'annual' | 'card' | 'perTrip';
 
 export type PrepStatus = 'done' | 'notNeeded';
+
+/** One person's visa: still to apply for, applied and waiting, or in hand. */
+export type VisaState = 'needed' | 'applied' | 'got';
 
 export type StepKind =
   | 'pack'

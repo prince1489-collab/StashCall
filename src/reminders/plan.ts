@@ -7,6 +7,8 @@ import { livePlan } from '../domain/live';
 import { isGoing } from '../domain/people';
 import { countryName } from '../domain/countries';
 import { formReminders, needsApplying, tripEntry } from '../domain/entry';
+import type { EntryCheck } from '../domain/entry';
+import { visaProgress, visaRows } from '../domain/visas';
 import { isInternational, passportRuleText, prepTasks, shortDate } from '../domain/prep';
 import { withTraffic } from '../domain/traffic';
 import { followReminders } from '../domain/follow';
@@ -317,7 +319,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
   }
 }
 
-function prepText(t: PrepTask): { title: string; body: string } {
+function prepText(t: PrepTask, trip: Trip): { title: string; body: string } {
   switch (t.kind) {
     case 'insurance':
       return t.problem === 'insuranceEnds'
@@ -329,7 +331,7 @@ function prepText(t: PrepTask): { title: string; body: string } {
     case 'visa':
       return t.problem === 'visaExpires'
         ? { title: 'Visa runs out', body: `Your visa ends on ${shortDate(t.date!)}, before this trip ends. Check your dates.` }
-        : visaText(t);
+        : visaText(t, trip);
     case 'passport':
       return {
         title: t.whose ? `Check ${t.whose}'s passport` : 'Check your passport',
@@ -341,8 +343,13 @@ function prepText(t: PrepTask): { title: string; body: string } {
 const NEED_WORDS: Record<string, string> = { eta: 'travel authorisation', evisa: 'e-visa', visa: 'visa' };
 
 /** "Get your Vietnam e-visa", with where and how long, when StashCall knows. */
-function visaText(t: PrepTask): { title: string; body: string } {
-  const needed = t.entry?.checks.filter(needsApplying) ?? [];
+function visaText(t: PrepTask, trip: Trip): { title: string; body: string } {
+  // Only those still to sort: someone whose visa has come isn't named again.
+  const rows = t.entry ? visaRows(trip, t.entry) : [];
+  const open = (c: EntryCheck) => c.names.filter((_, i) => rows.find((r) => r.check === c && r.personId === c.ids?.[i])?.state !== 'got');
+  const needed = (t.entry?.checks.filter(needsApplying) ?? []).map((c) => ({ ...c, names: open(c) })).filter((c) => c.names.length > 0 || !c.ids);
+  const progress = rows.some((r) => r.state !== 'needed') ? visaProgress(rows) : undefined;
+  if (progress) return { title: rows.every((r) => r.state !== 'needed') ? 'Have the visas come?' : 'Visas still to sort', body: `${progress} Tick each one off in StashCall when you have it.` };
   if (needed.length === 0)
     return {
       title: 'Visa and entry rules',
@@ -396,7 +403,7 @@ export function planPrepReminders(trip: Trip, prefs: PrepPrefs, now: Date): Plan
         .map((at, i) => ({
           id: `${trip.id}:${t.kind}:${i}`,
           at,
-          ...prepText(t),
+          ...prepText(t, trip),
           kind: t.kind,
           critical: false,
           tripId: trip.id,
