@@ -389,6 +389,12 @@ export default function EditTrip() {
     if (!editing || shownFor === firstPerson.current) return;
     firstPerson.current = shownFor;
     const theirs = shownFor ? tripFor(currentTrip!, shownFor) : currentTrip!;
+    // Their saved flights are chosen dates; with none, the form's date is still a placeholder.
+    setBlanks((b) => ({
+      ...b,
+      ...(!fromTicket.current.flight && { flight: theirs.flight ? undefined : BLANK }),
+      ...(!fromTicket.current.returnFlight && { returnFlight: theirs.returnFlight ? undefined : BLANK }),
+    }));
     if (!fromTicket.current.flight) {
       setHasFlight(!!theirs.flight);
       if (theirs.flight) setFlight(theirs.flight);

@@ -1,4 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { savedItems } from '../domain/household';
@@ -10,7 +11,6 @@ import { AlarmCheck, useAlarmChecks } from '../ui/AlarmCheck';
 import { PrimaryButton, formatLocalDate } from '../ui/Form';
 import { colors, fonts, space } from '../ui/theme';
 
-
 /**
  * Straight after saving a new trip: the leave time and how it was worked
  * out, whether the phone will ring, and who else is helping.
@@ -19,6 +19,9 @@ export default function Ready() {
   const { data } = useAppData();
   const { trip: id } = useLocalSearchParams<{ trip?: string }>();
   const checks = useAlarmChecks();
+  // Once shown it stays for this visit, so there's time to ring a test alarm after the last thing is turned on.
+  const checking = useRef(false);
+  if (!data.alarmsChecked || checks.some((c) => !c.ok)) checking.current = true;
   const saved = data.trips.find((t) => t.id === id);
   const trip = saved && tripFor(saved, data.meId);
   if (!trip) return null;
@@ -50,7 +53,7 @@ export default function Ready() {
       ) : null}
       {r && r.rows.length > 0 ? <Text style={styles.note}>Drive longer than that? Change it under Edit trip, in Timings.</Text> : null}
 
-      {!data.alarmsChecked || checks.some((c) => !c.ok) ? <AlarmCheck /> : null}
+      {checking.current ? <AlarmCheck /> : null}
 
       {waiting.length > 0 ? (
         <View style={styles.card}>
