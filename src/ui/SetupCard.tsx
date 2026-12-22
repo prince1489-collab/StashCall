@@ -2,8 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { setupSteps, type SetupKey } from '../domain/setup';
-import { NATIVE_ALARMS, setFullScreenAlarms, useFullScreenAlarms } from '../reminders/nativeAlarm';
-import { useReminders } from '../reminders/Reminders';
+import { useAlarmChecks } from './AlarmCheck';
 import { useAppData } from '../state/AppData';
 import { colors, fonts, space } from './theme';
 
@@ -13,10 +12,9 @@ import { colors, fonts, space } from './theme';
  */
 export function SetupCard() {
   const { data, update } = useAppData();
-  const fullScreen = useFullScreenAlarms();
-  const reminders = useReminders();
+  const alarmsOk = useAlarmChecks().every((c) => c.ok) && !!data.alarmsChecked;
   if (data.setupHidden) return null;
-  const steps = setupSteps(data, { available: NATIVE_ALARMS, on: fullScreen });
+  const steps = setupSteps(data, { ok: alarmsOk });
   const left = steps.filter((s) => !s.done).length;
   if (left === 0) return null;
 
@@ -29,10 +27,7 @@ export function SetupCard() {
       else router.push({ pathname: '/people', params: me && !(me.passportCountry && me.passportExpires) ? { open: me.id } : {} });
     }
     else if (key === 'home') router.push({ pathname: '/place', params: { kind: 'home' } });
-    else {
-      await setFullScreenAlarms(true);
-      reminders.refresh();
-    }
+    else router.push('/alarms');
   };
 
   return (

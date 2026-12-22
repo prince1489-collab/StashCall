@@ -85,13 +85,13 @@ describe('a passport kept on its own phone', () => {
   });
 
   it('leaves the setup card asking only for your own, and the children', () => {
-    const steps = setupSteps({ items: [], owners: [{ ...priya, passportExpires: undefined }, kabir, baby], meId: 'p' }, { available: false, on: false });
+    const steps = setupSteps({ items: [], owners: [{ ...priya, passportExpires: undefined }, kabir, baby], meId: 'p' }, { ok: false });
     const step = steps.find((s) => s.key === 'passports')!;
     expect(step.done).toBe(false);
     expect(step.title).toBe('Add passports');
-    const done = setupSteps({ items: [], owners: [priya, { id: 'k', name: 'Kabir', ownPhone: true }, baby], meId: 'p' }, { available: false, on: false });
+    const done = setupSteps({ items: [], owners: [priya, { id: 'k', name: 'Kabir', ownPhone: true }, baby], meId: 'p' }, { ok: false });
     expect(done.find((s) => s.key === 'passports')!.done).toBe(true);
-    const alone = setupSteps({ items: [], owners: [{ ...priya, passportExpires: undefined }, kabir], meId: 'p' }, { available: false, on: false });
+    const alone = setupSteps({ items: [], owners: [{ ...priya, passportExpires: undefined }, kabir], meId: 'p' }, { ok: false });
     expect(alone.find((s) => s.key === 'passports')!.title).toBe('Add your passport');
   });
 });

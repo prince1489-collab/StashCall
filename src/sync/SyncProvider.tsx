@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 
 import { useAppData } from '../state/AppData';
 import { ensureSignedIn, SHARING_SET_UP, supabase } from './client';
+import { linkThisPhone } from '../domain/people';
 import { newStatuses } from '../domain/status';
 import { mergeDuplicateItems } from '../domain/household';
 import { notifyFamily } from '../reminders/schedule';
@@ -213,6 +214,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(() => void syncNow(), PUSH_DELAY_MS);
     return () => clearTimeout(t);
   }, [data, ready, loaded, stored.householdId, syncNow]);
+
+  // Whoever this phone belongs to has the app, however they were picked: say
+  // so, or the other phones keep covering their items. A backup on its own
+  // is a household of one, where it makes no difference.
+  useEffect(() => {
+    if (!ready || !loaded || !stored.householdId) return;
+    if (linkThisPhone(data) !== data) void update(linkThisPhone);
+  }, [data, ready, loaded, stored.householdId, update]);
 
   // Live changes from the other phones, and a catch-up whenever the app opens.
   useEffect(() => {

@@ -5,7 +5,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { passportName } from '../domain/countries';
 import { goingChoices, namesOf, removeGroup, saveGroup } from '../domain/groups';
 import type { TravelGroup } from '../domain/groups';
-import { addPerson, passportIsTheirs, removePerson, updatePerson } from '../domain/people';
+import { addPerson, passportIsTheirs, removePerson, setMe, updatePerson } from '../domain/people';
 import { shortDate } from '../domain/prep';
 import type { Person } from '../domain/types';
 import { useAppData } from '../state/AppData';
@@ -105,7 +105,7 @@ export default function People() {
                   label="This is me"
                   hint="Reminders on this phone are about your items, plus anyone without the app."
                   value={me}
-                  onChange={(v) => update((d) => ({ ...d, meId: v ? p.id : undefined }))}
+                  onChange={(v) => update((d) => setMe(d, v ? p.id : undefined))}
                 />
                 <SwitchRow
                   label="Child"

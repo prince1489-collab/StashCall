@@ -76,8 +76,31 @@ export function packers(people: Person[]): Person[] {
 
 export function addPerson(data: AppData, person: Person): AppData {
   const owners = [...data.owners, person];
-  // The first person added is most likely whoever is holding the phone.
-  return { ...data, owners, meId: data.meId ?? person.id };
+  // The first person added is most likely whoever is holding the phone. With
+  // people already there (a family just joined), or a child, it's a guess too far.
+  const first = data.owners.length === 0 && !person.child;
+  return { ...data, owners, meId: data.meId ?? (first ? person.id : undefined) };
+}
+
+/**
+ * While sharing, this phone's person has the app: says so on their record,
+ * however they were picked, so the other phones stop covering their items.
+ * Returns the same data when there's nothing to put right.
+ */
+export function linkThisPhone(data: AppData): AppData {
+  const me = data.owners.find((p) => p.id === data.meId);
+  return me && !me.ownPhone && !me.child ? updatePerson(data, me.id, { ownPhone: true }) : data;
+}
+
+/** "This is me" switched on or off: whoever this phone was before no longer has it. */
+export function setMe(data: AppData, id: string | undefined): AppData {
+  const before = data.meId && data.meId !== id ? updatePerson(data, data.meId, { ownPhone: undefined }) : data;
+  return { ...before, meId: id };
+}
+
+/** "This is me": adds someone new and makes this phone theirs. */
+export function addMe(data: AppData, person: Person): AppData {
+  return { ...data, owners: [...data.owners, person], meId: person.id };
 }
 
 export function updatePerson(data: AppData, id: string, patch: Partial<Omit<Person, 'id'>>): AppData {

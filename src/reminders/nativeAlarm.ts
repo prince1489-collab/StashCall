@@ -96,6 +96,25 @@ export function stopNativeAlarm(): void {
   }
 }
 
+/** Whether the phone lets StashCall fill the screen. True where it can't be told. */
+export function fullScreenAllowed(): boolean {
+  try {
+    return !NATIVE_ALARMS || StashcallAlarm!.canUseFullScreen();
+  } catch {
+    return true;
+  }
+}
+
+/** The alarm volume is all the way down. */
+export function alarmVolumeOff(): boolean {
+  try {
+    const v = NATIVE_ALARMS ? StashcallAlarm!.alarmVolume() : undefined;
+    return !!v && v.max > 0 && v.volume === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Phone settings that would stop the full-screen alarm working. */
 export function nativeAlarmProblem(): 'volume-zero' | 'no-full-screen' | undefined {
   if (!NATIVE_ALARMS) return undefined;

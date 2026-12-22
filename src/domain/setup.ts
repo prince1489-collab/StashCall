@@ -15,11 +15,12 @@ export interface SetupStep {
 
 /**
  * The few things that make StashCall work at its best, for the setup card
- * on Today after the first trip. Alarms only where full-screen alarms exist.
+ * on Today after the first trip.
  */
 export function setupSteps(
   data: { items: Item[]; owners: Owner[]; meId?: string; passportCountry?: string; passportExpires?: string; home?: Place },
-  alarms: { available: boolean; on: boolean },
+  /** Whether the phone allows everything an alarm needs, and the check has been seen. */
+  alarms: { ok: boolean },
 ): SetupStep[] {
   // Adults with their own phone add their own passport there; this phone
   // does its own person, children and anyone without the app.
@@ -34,6 +35,6 @@ export function setupSteps(
     { key: 'passports', title: onlyMine ? 'Add your passport' : 'Add passports', why: 'For visa rules and renewal warnings', done: passportsDone },
     { key: 'home', title: 'Pin your home', why: 'For traffic and a leave-now time', done: !!data.home },
   ];
-  if (alarms.available) steps.push({ key: 'alarms', title: 'Turn on full-screen alarms', why: 'So you hear them on a muted phone', done: alarms.on });
-  return steps;
+  // First: a plan nobody hears is no plan.
+  return [{ key: 'alarms', title: 'Make sure it rings', why: 'Check your phone, then ring a test alarm', done: alarms.ok }, ...steps];
 }

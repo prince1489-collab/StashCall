@@ -107,6 +107,7 @@ export default function Settings() {
         >
           {data.home ? data.home.name || 'Pin added' : undefined}
         </Nav>
+        <Nav label="Check alarms" value="See what your phone allows, and ring a test" onPress={() => router.push('/alarms')} />
         {NATIVE_ALARMS ? (
           <SwitchRow
             label="Full-screen alarms"

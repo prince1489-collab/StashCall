@@ -6,7 +6,7 @@ import { defaultTrain, looksLikeTrainTicket, parseTrainText, type TrainReading }
 import type { LocalDateTime, TrainLeg } from '../domain/types';
 import { pickTicket } from '../storage/photos';
 import { readTicket } from '../tickets/readTicket';
-import { DateTimeRow, MinutesStepper, Row, SwitchRow } from './Form';
+import { DateTimeRow, MinutesStepper, Row } from './Form';
 import { colors, space } from './theme';
 
 /**
@@ -59,12 +59,6 @@ export function TrainFields({
 
   return (
     <>
-      <SwitchRow
-        label="Going by train"
-        hint="Indian Railways, from the IRCTC ticket"
-        value={!!train}
-        onChange={(on) => onChange(on ? defaultTrain(startDay) : undefined)}
-      />
       {train ? (
         <>
           <View style={styles.readRow}>

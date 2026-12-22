@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join a family trip · StashCall</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Join on StashCall to see the same flights, plan and packing list. Each phone reminds its owner about their own things.">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><div class="wrap">
+  <img src="/icon.png" alt="">
+  <a href="/">StashCall</a>
+  <nav><a href="/support">Support</a><a href="/privacy">Privacy</a></nav>
+</div></header>
+<main><div class="wrap">
+<h1>You've been invited to a family trip</h1>
+<p>Join on StashCall to see the same flights, plan and packing list. Each phone reminds its owner about their own things.</p>
+
+<div class="card" id="has-code" hidden>
+  <p class="muted" style="margin:0 0 4px">Your code</p>
+  <p class="code" id="code" style="margin:0"></p>
+</div>
+<p class="muted" id="no-code">This link has no code in it. Ask for the 8-letter code, then enter it in the app.</p>
+
+<h2>1. Get StashCall</h2>
+<p id="android"><a class="button" href="https://play.google.com/store/apps/details?id=com.stashcall.app">Install on Android</a></p>
+<p id="iphone">On iPhone, StashCall is in testing. Ask whoever sent you this for their TestFlight link.</p>
+<p class="muted">StashCall is in testing, so the install page only opens for people on the tester list. Not on it? Ask whoever sent you this to add you.</p>
+
+<h2>2. Open your invite</h2>
+<p><a class="button" id="open" href="stashcall://join">Open in StashCall</a></p>
+<p class="muted">Nothing happens? Open StashCall yourself, go to Settings, then Family sharing, and enter the code.</p>
+</div></main>
+<script>
+// The code sits after "#", so it never leaves this phone.
+var code = decodeURIComponent(location.hash.slice(1)).replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 12);
+if (code) {
+  document.getElementById('code').textContent = code;
+  document.getElementById('has-code').hidden = false;
+  document.getElementById('no-code').hidden = true;
+  document.getElementById('open').href = 'stashcall://join?code=' + code;
+}
+var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+if (ios) document.getElementById('android').hidden = true;
+else if (/Android/.test(navigator.userAgent)) document.getElementById('iphone').hidden = true;
+</script>
+<footer><div class="wrap">
+  <a href="/">Home</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="mailto:hello@stashcall.com">hello@stashcall.com</a>
+</div></footer>
+</body>
+</html>
