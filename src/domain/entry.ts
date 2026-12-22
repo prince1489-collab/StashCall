@@ -16,6 +16,8 @@ export interface EntryCheck {
   oci?: boolean;
   /** People on this passport, when the household has people. */
   names: string[];
+  /** Their person ids, in the same order. */
+  ids?: string[];
   /** The checked rule, when StashCall has one. */
   rule?: EntryRule;
   /** There was a rule, but it was temporary and ends before this trip. */
@@ -121,12 +123,15 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs, now = new Date()): Trip
   const missing = passports.filter((p) => !p.passport).map(({ personId, name }) => (personId ? { personId, name } : {}));
 
   // One check per passport (and OCI card) per country.
-  const groups = new Map<string, { passport: string; oci?: boolean; names: string[] }>();
+  const groups = new Map<string, { passport: string; oci?: boolean; names: string[]; ids: string[] }>();
   for (const p of passports) {
     if (!p.passport) continue;
     const key = `${p.passport}:${p.oci ? 'oci' : ''}`;
-    const g = groups.get(key) ?? { passport: p.passport, oci: p.oci, names: [] };
-    if (p.name) g.names.push(p.name);
+    const g = groups.get(key) ?? { passport: p.passport, oci: p.oci, names: [], ids: [] };
+    if (p.personId && p.name) {
+      g.names.push(p.name);
+      g.ids.push(p.personId);
+    }
     groups.set(key, g);
   }
   const checks: EntryCheck[] = [];
@@ -153,6 +158,7 @@ export function tripEntry(trip: Trip, prefs: EntryPrefs, now = new Date()): Trip
         passport: g.passport,
         ...(g.oci && { oci: true }),
         names: g.names,
+        ...(g.ids.length > 0 && { ids: g.ids }),
         rule,
         ...(lapsed && { lapsed }),
         ...(overstay && { overstay }),

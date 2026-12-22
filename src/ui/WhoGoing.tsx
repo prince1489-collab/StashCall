@@ -19,7 +19,8 @@ export function WhoGoing({ going, onChange }: { going: string[]; onChange: (ids:
   const choices = goingChoices(data);
   const match = matchingChoice(choices, going);
   const showChoices = data.owners.length > 1 && choices.length > 0;
-  const canSave = data.owners.length > 2 && going.length > 1 && !match;
+  // Not on a first trip: there's enough to do, and no next time yet to save it for.
+  const canSave = data.owners.length > 2 && going.length > 1 && !match && data.trips.length > 0;
 
   const save = async () => {
     const name = groupName.trim();
@@ -91,7 +92,7 @@ export function WhoGoing({ going, onChange }: { going: string[]; onChange: (ids:
       {data.owners.length > 1 && !(data.groups?.length) && !canSave ? (
         <Text style={styles.hint}>
           Travel with the same people often?{' '}
-          <Text style={styles.hintLink} onPress={() => router.push('/people')} accessibilityRole="link">
+          <Text style={styles.hintLink} onPress={() => router.push('/family')} accessibilityRole="link">
             Save them as a group
           </Text>
         </Text>

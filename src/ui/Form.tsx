@@ -108,32 +108,52 @@ export function formatLocalDate(local: LocalDateTime): string {
   });
 }
 
-/** Picks a date and a time; value and result are wall-clock strings. */
+export type DatePart = 'date' | 'time';
+
+/**
+ * Picks a date and a time; value and result are wall-clock strings. A part
+ * in `blank` is only a placeholder: it reads "Choose date" until picked, and
+ * `onChange` says which part was.
+ */
 export function DateTimeRow(props: {
   label: string;
   hint?: string;
   value: LocalDateTime;
-  onChange: (v: LocalDateTime) => void;
+  onChange: (v: LocalDateTime, part?: DatePart) => void;
+  blank?: { date?: boolean; time?: boolean };
 }) {
   const date = localToPickerDate(props.value);
-  const set = (d?: Date) => d && props.onChange(pickerDateToLocal(d));
+  const set = (d: Date | undefined, part?: DatePart) => d && props.onChange(pickerDateToLocal(d), part);
+  const noDate = !!props.blank?.date;
+  const noTime = !!props.blank?.time;
 
   if (Platform.OS === 'ios') {
+    // The iPhone picker always shows a value, so a blank one waits behind a button.
     return (
       <Row label={props.label} hint={props.hint}>
-        <DateTimePicker value={date} mode="datetime" display="compact" minuteInterval={5} onValueChange={(_, d) => set(d)} />
+        <View style={styles.inlineButtons}>
+          {noDate ? (
+            <PillButton label="Choose date" onPress={() => props.onChange(props.value, 'date')} />
+          ) : (
+            <DateTimePicker value={date} mode="date" display="compact" onValueChange={(_, d) => set(d, 'date')} />
+          )}
+          {noTime ? (
+            <PillButton label="Choose time" onPress={() => props.onChange(props.value, 'time')} />
+          ) : (
+            <DateTimePicker value={date} mode="time" display="compact" minuteInterval={5} onValueChange={(_, d) => set(d, 'time')} />
+          )}
+        </View>
       </Row>
     );
   }
 
-  const open = (mode: 'date' | 'time') =>
-    DateTimePickerAndroid.open({ value: date, mode, is24Hour: true, onValueChange: (_, d) => set(d) });
+  const open = (mode: DatePart) => DateTimePickerAndroid.open({ value: date, mode, is24Hour: true, onValueChange: (_, d) => set(d, mode) });
 
   return (
     <Row label={props.label} hint={props.hint}>
       <View style={styles.inlineButtons}>
-        <PillButton label={formatLocalDate(props.value)} onPress={() => open('date')} />
-        <PillButton label={props.value.slice(11)} onPress={() => open('time')} />
+        <PillButton label={noDate ? 'Choose date' : formatLocalDate(props.value)} onPress={() => open('date')} todo={noDate} />
+        <PillButton label={noTime ? 'Choose time' : props.value.slice(11)} onPress={() => open('time')} todo={noTime} />
       </View>
     </Row>
   );
@@ -199,10 +219,10 @@ export function FoldedRows({ label, summary, children }: { label: string; summar
   );
 }
 
-export function PillButton({ label, onPress }: { label: string; onPress: () => void }) {
+export function PillButton({ label, onPress, todo }: { label: string; onPress: () => void; /** Still to be chosen. */ todo?: boolean }) {
   return (
-    <Pressable onPress={onPress} style={styles.pill} accessibilityRole="button">
-      <Text style={styles.pillText}>{label}</Text>
+    <Pressable onPress={onPress} style={[styles.pill, todo && styles.pillTodo]} accessibilityRole="button">
+      <Text style={[styles.pillText, todo && styles.pillTodoText]}>{label}</Text>
     </Pressable>
   );
 }
@@ -335,6 +355,8 @@ export const styles = StyleSheet.create({
   inlineButtons: { flexDirection: 'row', gap: space.s },
   pill: { paddingHorizontal: space.m, paddingVertical: space.s, borderRadius: 8, backgroundColor: colors.bg },
   pillText: { fontSize: 15, color: colors.text, fontVariant: ['tabular-nums'] },
+  pillTodo: { backgroundColor: colors.accentSoft },
+  pillTodoText: { color: colors.accent, fontWeight: '600' },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

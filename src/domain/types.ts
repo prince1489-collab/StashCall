@@ -82,6 +82,8 @@ export interface Item {
   note?: string;
   /** Id of the preset this came from, if any. */
   presetId?: string;
+  /** How many trips it nearly got left behind on: those come first in lists and reminders. */
+  nearlyLeft?: number;
   /** Set for a one-off item that belongs to this trip only, not the saved list. */
   tripId?: string;
   createdAt: string;
@@ -214,6 +216,8 @@ export interface Trip {
   docs?: Partial<Record<'insurance' | 'visa', Ticket[]>>;
   /** The passport ("person:date") the passport answer was given for. */
   passportCheckedFor?: string;
+  /** How far each person's visa has got, by "personId:country" (see domain/visas). */
+  visas?: Record<string, { state: VisaState; at: string }>;
   /** When the visa for this trip runs out, if the user told us. */
   visaExpires?: LocalDate;
   /** Countries picked by hand for flights that don't say where they land (ISO codes), added to the flights' own. */
@@ -222,6 +226,8 @@ export interface Trip {
   ticked: Partial<Record<string, string[]>>;
   /** Where everyone is staying, with its map pin: rides from the airport go here. */
   stay?: Place;
+  /** Over, and "Did anything nearly get left behind?" has been answered. */
+  reviewed?: boolean;
   /** Timeline steps ticked off, keyed by "personId|step" (see domain/stepsDone). */
   stepsDone?: Record<string, StepDone>;
   /** Live status of the trip's flights, keyed by "6E2008@2026-12-06": shared, so every phone sees a delay. */
@@ -347,6 +353,9 @@ export type InsuranceCover = 'annual' | 'card' | 'perTrip';
 
 export type PrepStatus = 'done' | 'notNeeded';
 
+/** One person's visa: still to apply for, applied and waiting, or in hand. */
+export type VisaState = 'needed' | 'applied' | 'got';
+
 export type StepKind =
   | 'pack'
   | 'wake'
@@ -376,7 +385,8 @@ export type StepKind =
   | 'land'
   | 'midLand'
   | 'arrive'
-  | 'stayIn';
+  | 'stayIn'
+  | 'moveOn';
 
 export interface TimelineStep {
   kind: StepKind;

@@ -5,7 +5,7 @@ import { EMPTY_DATA } from '../../storage/store';
 import type { AppData } from '../../storage/store';
 import { remindsHere } from '../people';
 import { prepTasks, setPrep } from '../prep';
-import { setupSteps } from '../setup';
+import { nextUp } from '../nextUp';
 import { defaultFlight } from '../timeline';
 import type { Item, Person, Trip } from '../types';
 
@@ -84,15 +84,15 @@ describe('a passport kept on its own phone', () => {
     expect(t.status).toBe('covered');
   });
 
-  it('leaves the setup card asking only for your own, and the children', () => {
-    const steps = setupSteps({ items: [], owners: [{ ...priya, passportExpires: undefined }, kabir, baby], meId: 'p' }, { available: false, on: false });
-    const step = steps.find((s) => s.key === 'passports')!;
-    expect(step.done).toBe(false);
-    expect(step.title).toBe('Add passports');
-    const done = setupSteps({ items: [], owners: [priya, { id: 'k', name: 'Kabir', ownPhone: true }, baby], meId: 'p' }, { available: false, on: false });
-    expect(done.find((s) => s.key === 'passports')!.done).toBe(true);
-    const alone = setupSteps({ items: [], owners: [{ ...priya, passportExpires: undefined }, kabir], meId: 'p' }, { available: false, on: false });
-    expect(alone.find((s) => s.key === 'passports')!.title).toBe('Add your passport');
+  it('asks this phone only for your own passport, and the children', () => {
+    const ask = (owners: Person[]) =>
+      nextUp(trip, trip, { ...EMPTY_DATA, owners, meId: 'p' }, { alarmsOk: true, backedUp: true, soon: false }, new Date('2026-12-22T09:00:00Z')).find((t) => t.key === 'passports');
+    const mine = { ...priya, passportCountry: undefined, passportExpires: undefined };
+    const babyUnset = { ...baby, passportCountry: undefined };
+    const kabirUnset = { id: 'k', name: 'Kabir', ownPhone: true };
+    expect(ask([mine, kabirUnset, babyUnset])?.title).toBe('Add passports');
+    expect(ask([mine, kabirUnset])?.title).toBe('Add your passport');
+    expect(ask([priya, kabirUnset, { ...baby, passportCountry: 'GB' }])).toBeUndefined();
   });
 });
 

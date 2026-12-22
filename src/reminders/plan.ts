@@ -1,13 +1,17 @@
 import { buildTimeline } from '../domain/timeline';
 import { reminderItems } from '../domain/tripItems';
 import { checkIns } from '../domain/checkin';
+import { nextUp } from '../domain/nextUp';
 import { travellers, tripFor } from '../domain/people';
 import { stepDone, stepFlight } from '../domain/stepsDone';
 import { livePlan } from '../domain/live';
 import { isGoing } from '../domain/people';
 import { countryName } from '../domain/countries';
 import { formReminders, needsApplying, tripEntry } from '../domain/entry';
+import type { EntryCheck } from '../domain/entry';
+import { visaProgress, visaRows } from '../domain/visas';
 import { isInternational, passportRuleText, prepTasks, shortDate } from '../domain/prep';
+import { directionsTo } from '../domain/rides';
 import { withTraffic } from '../domain/traffic';
 import { followReminders } from '../domain/follow';
 import { upcomingTrips } from '../domain/trips';
@@ -22,7 +26,7 @@ export interface PlannedReminder {
   at: Date;
   title: string;
   body: string;
-  kind: StepKind | PrepKind | 'checkin' | 'entryForm' | 'followLeave';
+  kind: StepKind | PrepKind | 'checkin' | 'entryForm' | 'followLeave' | 'summary';
   /**
    * Time-critical reminders (wake up, leave, next flight) ring like an alarm.
    * The rest arrive as an ordinary notification, so the phone isn't ringing all day.
@@ -276,11 +280,17 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
         title: 'Last check of the room',
         body: list ? `Have you got: ${list}?` : 'Check drawers, sockets, the safe and the bathroom.',
       };
-    case 'stopPack':
+    case 'moveOn':
+      return { title: step.title.replace(/^Travel to/, 'Time to go to'), body: step.detail ? `${step.detail}.` : 'Time to move to your next stay.' };
+    case 'stopPack': {
+      // Moving across town: tomorrow's plan in one line.
+      const move = find('moveOn');
+      const tomorrow = move ? ` Tomorrow: check out by ${move.localTime}${find('stayIn') ? `, check in from ${find('stayIn')!.localTime}` : ''}.` : '';
       return {
-        title: 'Pack to move on',
-        body: list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.',
+        title: step.title,
+        body: `${list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.'}${tomorrow}`,
       };
+    }
     case 'stopWake': {
       const leave = find('stopLeave');
       const to = step.train ? 'the station' : 'the airport';
@@ -317,7 +327,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
   }
 }
 
-function prepText(t: PrepTask): { title: string; body: string } {
+function prepText(t: PrepTask, trip: Trip): { title: string; body: string } {
   switch (t.kind) {
     case 'insurance':
       return t.problem === 'insuranceEnds'
@@ -329,7 +339,7 @@ function prepText(t: PrepTask): { title: string; body: string } {
     case 'visa':
       return t.problem === 'visaExpires'
         ? { title: 'Visa runs out', body: `Your visa ends on ${shortDate(t.date!)}, before this trip ends. Check your dates.` }
-        : visaText(t);
+        : visaText(t, trip);
     case 'passport':
       return {
         title: t.whose ? `Check ${t.whose}'s passport` : 'Check your passport',
@@ -341,8 +351,13 @@ function prepText(t: PrepTask): { title: string; body: string } {
 const NEED_WORDS: Record<string, string> = { eta: 'travel authorisation', evisa: 'e-visa', visa: 'visa' };
 
 /** "Get your Vietnam e-visa", with where and how long, when StashCall knows. */
-function visaText(t: PrepTask): { title: string; body: string } {
-  const needed = t.entry?.checks.filter(needsApplying) ?? [];
+function visaText(t: PrepTask, trip: Trip): { title: string; body: string } {
+  // Only those still to sort: someone whose visa has come isn't named again.
+  const rows = t.entry ? visaRows(trip, t.entry) : [];
+  const open = (c: EntryCheck) => c.names.filter((_, i) => rows.find((r) => r.check === c && r.personId === c.ids?.[i])?.state !== 'got');
+  const needed = (t.entry?.checks.filter(needsApplying) ?? []).map((c) => ({ ...c, names: open(c) })).filter((c) => c.names.length > 0 || !c.ids);
+  const progress = rows.some((r) => r.state !== 'needed') ? visaProgress(rows) : undefined;
+  if (progress) return { title: rows.every((r) => r.state !== 'needed') ? 'Have the visas come?' : 'Visas still to sort', body: `${progress} Tick each one off in StashCall when you have it.` };
   if (needed.length === 0)
     return {
       title: 'Visa and entry rules',
@@ -396,7 +411,7 @@ export function planPrepReminders(trip: Trip, prefs: PrepPrefs, now: Date): Plan
         .map((at, i) => ({
           id: `${trip.id}:${t.kind}:${i}`,
           at,
-          ...prepText(t),
+          ...prepText(t, trip),
           kind: t.kind,
           critical: false,
           tripId: trip.id,
@@ -405,6 +420,49 @@ export function planPrepReminders(trip: Trip, prefs: PrepPrefs, now: Date): Plan
           hasItems: t.kind === 'insurance' && !t.problem,
         })),
     );
+}
+
+/** Directions to a stop's stay, for a reminder's tap. */
+function directions(trip: Trip, stopId: string | undefined): { url?: string } {
+  const stop = trip.stops?.find((x) => x.id === stopId);
+  const url = directionsTo(stop?.stay, stop?.checkout);
+  return url ? { url } : {};
+}
+
+/** Days before setting off that the summary comes, and the time of day. */
+const SUMMARY_DAYS = 3;
+const SUMMARY_TIME = '18:00';
+
+/**
+ * Three days before setting off: when you leave, and what's still open,
+ * while there's time to do something about it. Worked out again whenever
+ * something changes, so it says how things stand.
+ */
+export function planSummary(plan: Trip, trip: Trip, data: AppData, now: Date): PlannedReminder[] {
+  const leave = buildTimeline(plan).find((s) => s.kind === 'leave');
+  if (!leave) return [];
+  const local = instantToZoned(leave.at, leave.timeZone);
+  let day = local.slice(0, 10);
+  for (let i = 0; i < SUMMARY_DAYS; i++) day = prevDay(day);
+  const at = zonedToInstant(`${day}T${SUMMARY_TIME}`, leave.timeZone);
+  if (at.getTime() <= now.getTime()) return [];
+  // As it will be then: pins and the rest that only show near the day don't count as open.
+  const open = nextUp(plan, trip, data, { alarmsOk: true, backedUp: true, soon: false }, now).filter((t) => ['visa', 'passport', 'passports', 'items', 'insurance'].includes(t.key));
+  const when = leave.at.toLocaleDateString('en-GB', { weekday: 'long', timeZone: leave.timeZone });
+  return [
+    {
+      id: `${trip.id}:summary`,
+      at,
+      title: `${trip.name}: ${SUMMARY_DAYS} days to go`,
+      body: `Leave home at ${leave.localTime} on ${when}. ${
+        open.length > 0 ? `Still to do: ${open.map((t) => t.title).join('; ')}.` : 'Everything is sorted. Pack the evening before.'
+      }`,
+      kind: 'summary',
+      critical: false,
+      tripId: trip.id,
+      hasItems: false,
+    },
+  ];
 }
 
 /** The moments that ring like an alarm: missing them means missing the flight. */
@@ -441,6 +499,7 @@ export function planReminders(trip: Trip, items: Item[], now: Date, people: Pers
         critical: CRITICAL.includes(s.kind) && !s.gentle,
         tripId: trip.id,
         hasItems: names.length > 0,
+        ...(s.kind === 'moveOn' && directions(trip, s.stop)),
       };
     })
     .filter((r): r is PlannedReminder => r !== null);
@@ -490,6 +549,7 @@ export function planAllReminders(data: AppData, now: Date): PlannedReminder[] {
     const original = data.trips.find((x) => x.id === t.id);
     const fellows = original ? fellowsByFlight(original, data.owners, data.meId) : undefined;
     return [
+      ...planSummary(t, original ?? t, data, now),
       ...planPrepReminders(t, data, now),
       ...planEntryFormReminders(t, data, now),
       ...planCheckInReminders(t, now, data.meId, fellows),

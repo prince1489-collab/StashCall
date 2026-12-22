@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { planPrepReminders } from '../../reminders/plan';
+import { planPrepReminders, planReminders } from '../../reminders/plan';
 import { presetsFor } from '../presets';
 import { buildTimeline, defaultFlight } from '../timeline';
+import { travelDay } from '../travelDay';
 import type { Trip } from '../types';
 
 /** London to Mumbai: a hotel, then an Airbnb across the city from 13:00. */
@@ -59,6 +60,43 @@ describe('checking in', () => {
   it('says nothing when check-in is open on arrival', () => {
     const t = { ...trip, checkout: { ...trip.checkout!, checkIn: '2027-01-07T12:00' } };
     expect(buildTimeline(t).find((s) => s.kind === 'arrive')!.detail).toBeUndefined();
+  });
+});
+
+describe('moving across town', () => {
+  const steps = buildTimeline(trip);
+  const move = steps.find((s) => s.kind === 'moveOn')!;
+
+  it('packs the evening before, leaves at checkout and says where to', () => {
+    const day = steps.filter((s) => s.at >= new Date('2027-01-12T00:00:00Z') && s.at < new Date('2027-01-14T00:00:00Z'));
+    expect(day.map((s) => [s.localTime, s.title])).toEqual([
+      ['20:00', 'Pack to move to the Airbnb'],
+      ['11:30', 'Sweep the room'],
+      ['12:00', 'Check out of ITC Grand Central'],
+      ['12:00', 'Travel to the Airbnb'],
+      ['13:00', 'Check in at the Airbnb'],
+    ]);
+    expect(move.detail).toBe('1 h to spare before check-in at 13:00 · Flat 4B, Sea View, Bandra');
+  });
+
+  it('is one travel day, from the sweep to checking in', () => {
+    const at = (iso: string) => travelDay(steps, new Date(iso), () => false);
+    expect(at('2027-01-13T06:05:00Z')!.steps.map((s) => s.kind)).toEqual(['sweep', 'checkout', 'moveOn', 'stayIn']);
+    // The days in between are quiet.
+    expect(at('2027-01-20T06:00:00Z')).toBeUndefined();
+  });
+
+  it('reminds to pack and to go, with directions, without ringing', () => {
+    const r = planReminders(trip, [], new Date('2027-01-12T00:00:00Z')).filter((x) => x.stop === 'airbnb' && x.at < new Date('2027-01-14T00:00:00Z'));
+    expect(r.map((x) => [x.title, x.critical])).toEqual([['Pack to move to the Airbnb', false], ['Time to go to the Airbnb', false]]);
+    expect(r[1].url).toContain('Sea+View');
+  });
+
+  it('uses both pins for the drive, and none when it goes by train', () => {
+    const pinned: Trip = { ...trip, stay: { lat: 19.0, lng: 72.83 }, stops: [{ ...trip.stops![0], stay: { lat: 19.06, lng: 72.83 } }] };
+    expect(buildTimeline(pinned).find((s) => s.kind === 'moveOn')!.detail).toMatch(/^About 45 min by car/);
+    const flown: Trip = { ...trip, stops: [{ ...trip.stops![0], flight: defaultFlight('2027-01-13T15:00', 'Asia/Kolkata', false) }] };
+    expect(buildTimeline(flown).some((s) => s.kind === 'moveOn')).toBe(false);
   });
 });
 

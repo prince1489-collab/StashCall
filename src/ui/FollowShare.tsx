@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Share, StyleSheet, Text, View } from 'react-native';
 
+import { followLink } from '../config';
 import type { Trip } from '../domain/types';
 import { followCode, hasFollowCode, stopFollowCode } from '../follow/api';
 import { useSync } from '../sync/SyncProvider';
@@ -41,7 +42,7 @@ export function FollowShare({ trip }: { trip: Trip }) {
 
   const send = (c: string) =>
     Share.share({
-      message: `Follow our trip "${trip.name}" on StashCall to see our flights and when we land. Open this link on your phone: stashcall://follow?code=${c}\n\nOr open StashCall, go to Trips, tap "Follow someone's trip" and enter the code ${c}.`,
+      message: `Follow our trip "${trip.name}" on StashCall to see our flights and when we land: ${followLink(c)}\n\nThe link helps you install the app first if you need it. The code is ${c}.`,
     }).catch(() => {});
 
   const make = async () => {

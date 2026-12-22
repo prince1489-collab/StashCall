@@ -1,6 +1,6 @@
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, BackHandler, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
 import { liveLine, livePlan } from '../../domain/live';
 import { timeLabel, zonedToInstant } from '../../domain/time';
@@ -13,8 +13,9 @@ import { doneLabel, stepDone, stepFlight, toggleStep } from '../../domain/stepsD
 import { buildTimeline } from '../../domain/timeline';
 import { journeyFlights, journeyOver } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
-import { planJourneys, stayAirport, stopName } from '../../domain/stops';
-import { formatTripDays, pastTrips, tripSpan, upcomingTrips } from '../../domain/trips';
+import { planJourneys, stayAirport, stopName, zoneCity } from '../../domain/stops';
+import { directionsTo } from '../../domain/rides';
+import { formatTripDays, pastTrips, stayDates, tripSpan, upcomingTrips } from '../../domain/trips';
 import { stepItemNames } from '../../domain/tripItems';
 import type { Person, TimelineStep, Trip } from '../../domain/types';
 import { useNow } from '../../hooks/useNow';
@@ -291,13 +292,14 @@ function TripDetail({ trip }: { trip: Trip }) {
               {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} bookedLands={booked.returnFlight?.lands} dark={!!plan.flight && outDone} group={going.length > 1} /> : null}
             </Journey>
           ) : null}
-          {plan.flight || plan.returnFlight ? <StayRow trip={trip} /> : null}
+          {plan.checkout || trip.stay || (plan.flight && plan.returnFlight) ? <StayRow trip={trip} /> : null}
         </>
       )}
       <Text style={styles.sectionHeading}>Day by day</Text>
       <Timeline
         steps={steps}
         now={now}
+        cityOf={(z) => zoneCity(plan, z)}
         itemsFor={(s) => stepItemNames(plan, data.items, s, data.owners)}
         actionFor={
           isMe
@@ -323,31 +325,41 @@ function TripDetail({ trip }: { trip: Trip }) {
   );
 }
 
-/** "Staying at": a hotel's pin, the trip's first or a further stop's. */
+/** Where a stay is: its name and dates first, then checking in, the notes, and directions. */
 function StayRow({ trip, stopId, label = 'Staying at' }: { trip: Trip; stopId?: string; label?: string }) {
-  const stay = stopId ? trip.stops?.find((s) => s.id === stopId)?.stay : trip.stay;
-  const c = stopId ? trip.stops?.find((s) => s.id === stopId)?.checkout : trip.checkout;
-  // Check-in time and notes (address, host's number, door code), for arriving.
-  const extra = [c?.checkIn && `Check-in from ${c.checkIn.slice(11, 16)}`, c?.notes?.trim()].filter(Boolean).join('\n');
+  const i = stopId ? (trip.stops ?? []).findIndex((s) => s.id === stopId) : -1;
+  const at = i >= 0 ? trip.stops![i] : trip;
+  const { stay, checkout: c } = at;
+  // From checking in, else landing there, else leaving the last place.
+  const before = i > 0 ? trip.stops![i - 1].checkout : i === 0 ? trip.checkout : undefined;
+  const from = c?.checkIn ?? at.flight?.lands ?? before?.checkout;
+  const name = c?.hotelName?.trim() || stay?.name;
+  const times = [c?.checkIn && `Check in from ${c.checkIn.slice(11, 16)}`, c && `check out by ${c.checkout.slice(11, 16)}`].filter(Boolean).join(', ');
+  const go = directionsTo(stay, c);
   return (
-    <Pressable
-      style={styles.stay}
-      onPress={() => router.push({ pathname: '/place', params: { kind: 'stay', trip: trip.id, ...(stopId && { stop: stopId }) } })}
-      accessibilityRole="button"
-    >
-      <View style={{ flex: 1 }}>
-        <Text style={styles.stayLabel}>{label}</Text>
-        <Text style={[styles.stayName, !stay && styles.stayAdd]}>
-          {stay ? stay.name || 'Pin added' : 'Add the hotel’s pin, so Uber and your driver know where to go'}
-        </Text>
-        {extra ? (
+    <View style={styles.stay}>
+      <Pressable
+        style={{ flex: 1 }}
+        onPress={() => router.push({ pathname: '/place', params: { kind: 'stay', trip: trip.id, ...(stopId && { stop: stopId }) } })}
+        accessibilityRole="button"
+        accessibilityHint="Change its place on the map"
+      >
+        <Text style={styles.stayName}>{name ?? label}</Text>
+        {c ? <Text style={styles.stayDates}>{stayDates(from, c.checkout)}</Text> : null}
+        {times ? <Text style={styles.stayNotes}>{times.charAt(0).toUpperCase() + times.slice(1)}</Text> : null}
+        {c?.notes?.trim() ? (
           <Text style={styles.stayNotes} selectable>
-            {extra}
+            {c.notes.trim()}
           </Text>
         ) : null}
-      </View>
-      <Text style={styles.chevron}>›</Text>
-    </Pressable>
+        {!stay ? <Text style={styles.stayAdd}>Add where it is on the map ›</Text> : null}
+      </Pressable>
+      {go ? (
+        <Text style={styles.stayGo} onPress={() => Linking.openURL(go).catch(() => {})} accessibilityRole="link" accessibilityLabel={`Directions to ${name ?? 'your stay'}`}>
+          Directions
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -544,7 +556,7 @@ function SharedWith({ trip }: { trip: Trip }) {
         : 'Shared, waiting for family to join';
   const state = sync.status === 'synced' ? 'up to date' : sync.status === 'syncing' ? 'syncing' : sync.status === 'offline' ? 'offline for now' : '';
   return (
-    <Text style={styles.shared} onPress={() => router.push('/household')} accessibilityRole="button">
+    <Text style={styles.shared} onPress={() => router.push('/family')} accessibilityRole="button">
       {who}
       {state ? ` · ${state}` : ''}
     </Text>
@@ -597,9 +609,10 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.l, marginTop: space.s },
   action: { fontSize: 15, fontFamily: fonts.bold, color: colors.accent, paddingVertical: space.xs },
   stay: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: space.l, marginTop: space.m },
-  stayLabel: { fontSize: 12, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.muted },
   stayName: { fontSize: 16, fontFamily: fonts.bold, color: colors.text, marginTop: 2 },
-  stayAdd: { fontSize: 15, fontFamily: undefined, fontWeight: '600', color: colors.accent },
+  stayAdd: { fontSize: 15, fontWeight: '600', color: colors.accent, marginTop: space.s },
+  stayDates: { fontSize: 15, color: colors.text, marginTop: 2 },
+  stayGo: { fontSize: 15, fontWeight: '600', color: colors.accent, paddingVertical: space.m, paddingLeft: space.m },
   editFlights: { fontSize: 14, color: colors.accent, fontWeight: '600', marginTop: space.s },
   edit: { fontSize: 16, color: colors.accent, fontWeight: '600', padding: space.s },
   share: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.m },

@@ -64,6 +64,25 @@ export async function fetchDrive(from: { lat: number; lng: number }, to: { lat: 
   return r?.found && typeof r.seconds === 'number' && r.seconds > 0 ? r.seconds : undefined;
 }
 
+export interface FoundPlace {
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Places matching what was typed, best first: a hotel's name, an address.
+ * Undefined when they couldn't be looked up (offline, or not set up yet).
+ */
+export async function findPlaces(q: string, near?: { lat: number; lng: number }): Promise<FoundPlace[] | undefined> {
+  const r = await call<{ places?: unknown }>('find-place', { q, ...(near && { near }) });
+  if (!Array.isArray(r?.places)) return undefined;
+  return (r.places as Partial<FoundPlace>[])
+    .filter((p) => typeof p.lat === 'number' && typeof p.lng === 'number')
+    .map((p) => ({ name: String(p.name ?? ''), address: String(p.address ?? ''), lat: p.lat!, lng: p.lng! }));
+}
+
 const LOCAL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
 function airportOf(v: unknown): Airport | undefined {

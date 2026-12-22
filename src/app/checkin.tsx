@@ -217,7 +217,7 @@ export default function CheckInScreen() {
           style={styles.input}
           value={lastName}
           onChangeText={setLastName}
-          placeholder="e.g. Singh"
+          placeholder="As on the ticket"
           placeholderTextColor={colors.muted}
           autoCorrect={false}
           accessibilityLabel="Surname"

@@ -1,13 +1,14 @@
-import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { updatePerson } from '../domain/people';
+import { joinLink } from '../config';
+import { addMe, updatePerson } from '../domain/people';
 import { useAppData } from '../state/AppData';
+import { newId } from '../storage/store';
 import { useSync } from '../sync/SyncProvider';
 import type { SyncStatus } from '../sync/SyncProvider';
-import { PrimaryButton, Section } from '../ui/Form';
-import { colors, fonts, space } from '../ui/theme';
+import { PrimaryButton, Section } from './Form';
+import { colors, fonts, space } from './theme';
 
 const STATUS: Record<SyncStatus, string> = {
   'not-set-up': 'Not switched on in this build yet.',
@@ -18,21 +19,22 @@ const STATUS: Record<SyncStatus, string> = {
 };
 
 /**
- * Family sharing: start a household, invite others with a code, or join
- * one. Everyone sees the same trips, items, people and ticks. Ticket
- * screenshots are shared; other photos stay on each phone.
+ * Sharing, on the Family screen: start sharing, invite others with a code,
+ * or join them. Everyone sees the same trips, items, people and ticks.
+ * Ticket screenshots are shared; other photos stay on each phone.
  */
-export default function Household() {
+export function SharingPanel({ code: given }: { code?: string }) {
   const { data, update } = useAppData();
   const sync = useSync();
-  const params = useLocalSearchParams<{ code?: string }>();
-  const [code, setCode] = useState(params.code ?? '');
+  const [code, setCode] = useState(given ?? '');
   const [busy, setBusy] = useState(false);
   const sharing = !!sync.inviteCode;
+  // Children never have their own phone, so nobody is asked if they're the baby.
+  const adults = data.owners.filter((p) => !p.child);
 
   useEffect(() => {
-    if (params.code) setCode(params.code);
-  }, [params.code]);
+    if (given) setCode(given);
+  }, [given]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -50,6 +52,17 @@ export default function Household() {
   const claim = (personId: string) =>
     update((d) => ({ ...updatePerson(d, personId, { ownPhone: true }), meId: personId }));
 
+  const [myName, setMyName] = useState('');
+  const addMyself = async () => {
+    const name = myName.trim();
+    if (!name) return;
+    // Someone already listed under this name is them, not a second person.
+    const same = data.owners.find((p) => !p.child && p.name.trim().toLowerCase() === name.toLowerCase());
+    setMyName('');
+    if (same) return claim(same.id);
+    await update((d) => addMe(d, { id: newId(), name, ownPhone: true }));
+  };
+
   const start = () =>
     run(async () => {
       await sync.create();
@@ -64,7 +77,7 @@ export default function Household() {
 
   const invite = () =>
     Share.share({
-      message: `Join our trips on StashCall. Open this link on your phone: stashcall://join?code=${sync.inviteCode}\n\nOr open StashCall, go to Settings, Family sharing, and enter the code ${sync.inviteCode}.`,
+      message: `Join our family trip on StashCall: ${joinLink(sync.inviteCode!)}\n\nThe link helps you install the app first if you need it. Your code is ${sync.inviteCode}.`,
     }).catch(() => {});
 
   const stop = () =>
@@ -80,18 +93,15 @@ export default function Household() {
     );
 
   if (sync.status === 'not-set-up') {
-    return (
-      <View style={styles.container}>
-        <Text style={styles.lead}>Family sharing isn't switched on in this build yet.</Text>
-      </View>
-    );
+    return null;
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <View style={styles.container}>
+      <Text style={styles.title}>{given && !sharing ? "You've been invited" : 'Share with your family'}</Text>
       <Text style={styles.lead}>
-        Share your trips with the people you travel with. Everyone sees the same flights, items and ticks, and each phone
-        reminds its owner about their own things. Ticket screenshots are shared too; other photos stay on each phone.
+        Everyone sees the same flights, items and ticks, and each phone reminds its owner about their own things. Ticket
+        screenshots are shared too; other photos stay on each phone.
       </Text>
 
       {sharing ? (
@@ -106,17 +116,36 @@ export default function Household() {
           <PrimaryButton label="Send an invite" onPress={invite} />
 
           {!data.meId ? (
-            <Section title="Which one are you?">
-              <View style={styles.people}>
-                {data.owners.map((p) => (
-                  <Pressable key={p.id} style={styles.person} onPress={() => void claim(p.id)} accessibilityRole="button">
-                    <Text style={styles.personText}>{p.name}</Text>
-                  </Pressable>
-                ))}
+            <Section title={adults.length > 0 ? 'Which one are you?' : "What's your name?"}>
+              {adults.length > 0 ? (
+                <View style={styles.people}>
+                  {adults.map((p) => (
+                    <Pressable key={p.id} style={styles.person} onPress={() => void claim(p.id)} accessibilityRole="button">
+                      <Text style={styles.personText}>{p.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+              <View style={styles.addRow}>
+                <TextInput
+                  value={myName}
+                  onChangeText={setMyName}
+                  placeholder={adults.length > 0 ? 'Not listed? Your name' : 'Your name'}
+                  placeholderTextColor={colors.muted}
+                  style={styles.nameInput}
+                  onSubmitEditing={() => void addMyself()}
+                  returnKeyType="done"
+                  accessibilityLabel="Your name"
+                />
+                <Text
+                  style={[styles.link, !myName.trim() && { color: colors.muted }]}
+                  onPress={() => void addMyself()}
+                  accessibilityRole="button"
+                  accessibilityLabel="This is me"
+                >
+                  This is me
+                </Text>
               </View>
-              <Text style={styles.link} onPress={() => router.push('/people')} accessibilityRole="button">
-                Not listed? Add yourself
-              </Text>
             </Section>
           ) : (
             <Text style={styles.note}>
@@ -124,19 +153,6 @@ export default function Household() {
               shared items, and anyone without the app.
             </Text>
           )}
-
-          {data.meId ? (
-            <Section title="Who's linked">
-              {data.owners.map((p) => (
-                <View key={p.id} style={styles.linkedRow}>
-                  <Text style={styles.personText}>{p.name}</Text>
-                  <Text style={styles.linkedState}>
-                    {p.id === data.meId ? 'This phone' : p.ownPhone ? 'Linked ✓' : p.child ? 'Covered by this phone' : 'Not joined yet'}
-                  </Text>
-                </View>
-              ))}
-            </Section>
-          ) : null}
 
           <Text style={styles.link} onPress={() => void sync.syncNow()} accessibilityRole="button">
             Sync now
@@ -147,8 +163,10 @@ export default function Household() {
         </>
       ) : (
         <>
-          <PrimaryButton label="Share my trips with family" onPress={start} disabled={busy} />
-          <Section title="Or join with a code">
+          {given ? null : (
+            <PrimaryButton label="Share my trips with family" onPress={start} disabled={busy} />
+          )}
+          <Section title={given ? 'Your invite code' : 'Or join with a code'}>
             <TextInput
               value={code}
               onChangeText={setCode}
@@ -162,20 +180,18 @@ export default function Household() {
           </Section>
           <PrimaryButton label="Join" onPress={join} disabled={busy || code.trim().length < 6} />
           <Text style={styles.note}>
-            Joining replaces the trips on this phone with the household's. Anything you made here before stays only if
-            the household doesn't have it.
+            Your trips stay. You'll also see the family's trips, and they'll see yours.
           </Text>
         </>
       )}
       {busy ? <ActivityIndicator color={colors.accent} /> : null}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  linkedRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: space.s },
-  linkedState: { fontSize: 14, color: colors.muted },
-  container: { padding: space.l, paddingBottom: 48, gap: space.m },
+  container: { gap: space.m },
+  title: { fontSize: 20, fontFamily: fonts.display, color: colors.text },
   lead: { fontSize: 15, color: colors.muted, lineHeight: 21 },
   codeCard: { backgroundColor: colors.accent, borderRadius: 20, padding: space.xl, gap: space.xs, alignItems: 'center' },
   codeLabel: { color: colors.onAccentMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.8 },
@@ -184,6 +200,8 @@ const styles = StyleSheet.create({
   people: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, padding: space.l },
   person: { borderRadius: 999, borderWidth: 1, borderColor: colors.accent, paddingHorizontal: 14, paddingVertical: 8 },
   personText: { fontSize: 15, color: colors.accent, fontWeight: '600' },
+  addRow: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingBottom: space.s },
+  nameInput: { flex: 1, fontSize: 16, color: colors.text, paddingVertical: space.m },
   link: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.s },
   note: { fontSize: 13, color: colors.muted, lineHeight: 19 },
   input: { fontSize: 20, color: colors.text, padding: space.l, letterSpacing: 3, fontFamily: fonts.bold },

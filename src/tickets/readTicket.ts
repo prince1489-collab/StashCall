@@ -1,4 +1,4 @@
-import { File } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 
 import { parseTicketText, type TicketDetails } from '../domain/ticketParse';
 import { pdfText } from './pdfText';
@@ -12,6 +12,27 @@ function extractor(): Extractor | null {
     return mod.isSupported ? mod : null;
   } catch {
     return null;
+  }
+}
+
+/** The smallest PNG there is: enough to make the reader start, with nothing in it to read. */
+const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+let warmed = false;
+
+/**
+ * Starts the text reader before it's needed, so its one-off download is
+ * done or under way by the time a ticket is picked. Never fails loudly.
+ */
+export async function warmReader(): Promise<void> {
+  const ocr = warmed ? null : extractor();
+  if (!ocr) return;
+  warmed = true;
+  try {
+    const file = new File(Paths.cache, 'reader-warm-up.png');
+    if (!file.exists) await file.write(TINY_PNG, { encoding: 'base64' });
+    await ocr.extractTextFromImage(decodeURI(file.uri.replace(/^file:\/\//, '')));
+  } catch {
+    // Downloading, offline, or too small to read: reading a real ticket tries again.
   }
 }
 

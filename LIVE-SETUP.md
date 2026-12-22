@@ -37,7 +37,7 @@ wedding uses well under a hundred checks.
 Only two map points go to Google for each check (home or hotel, and the
 airport), with no names or flight details.
 
-## 3. The two functions on Supabase
+## 3. The three functions on Supabase
 
 In the Supabase dashboard, open the StashCall project.
 
@@ -51,7 +51,12 @@ In the Supabase dashboard, open the StashCall project.
      **Deploy**.
 3. Do the same again for `drive-time`, with
    `supabase/functions/drive-time/index.ts`.
-4. Leave **Verify JWT** on (the default), so only StashCall phones can
+4. And once more for `find-place`, with
+   `supabase/functions/find-place/index.ts`. It looks up a hotel or address
+   for its map pin, with the same Google key: in the Google Cloud console,
+   enable **Places API (New)** for the project and add it to the key's list
+   of allowed APIs. Until then, pins still work by pasting a Google Maps link.
+5. Leave **Verify JWT** on (the default), so only StashCall phones can
    use them.
 
 ## 4. The build

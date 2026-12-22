@@ -98,10 +98,10 @@ export default function Inbox() {
         </Text>
         <Text style={styles.note}>
           Your address belongs to your household, so anyone you share trips with can add the bookings too. If someone in your
-          family already uses StashCall, join them in Family sharing first.
+          family already uses StashCall, join them on the Family screen first.
         </Text>
         <PrimaryButton label="Get my forwarding address" onPress={() => void start()} disabled={starting} />
-        <Text style={styles.link} onPress={() => router.push('/household')} accessibilityRole="button">
+        <Text style={styles.link} onPress={() => router.push('/family')} accessibilityRole="button">
           Join my family instead
         </Text>
         {starting ? <ActivityIndicator color={colors.accent} /> : null}

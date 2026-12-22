@@ -2,6 +2,7 @@ import { DEFAULTS } from './defaults';
 import { addMinutes, dayBefore, timeLabel, zonedToInstant } from './time';
 import { AIRPORTS } from './airports';
 import { journeyCheckIns } from './checkin';
+import { driveMinutes } from './mapDistance';
 import { stationCity, stationLabel } from './stations';
 import type { Connection, FlightLeg, HotelCheckout, StepKind, Stop, TimelineStep, TrainLeg, Trip } from './types';
 
@@ -20,16 +21,54 @@ export function buildTimeline(trip: Pick<Trip, 'flight' | 'checkout' | 'returnFl
   const steps: TimelineStep[] = [];
   if (trip.flight) steps.push(...flightSteps(trip.flight));
   if (trip.checkout) steps.push(...checkoutSteps(trip.checkout), ...stayInSteps(trip.checkout, undefined, trip.stay?.name));
-  for (const stop of trip.stops ?? []) steps.push(...stopSteps(stop));
+  (trip.stops ?? []).forEach((stop, i) => steps.push(...stopSteps(stop), ...roadSteps(trip, i)));
   if (trip.returnFlight) steps.push(...returnFlightSteps(trip.returnFlight));
-  return earlyArrival(dropCheckoutsAfterLeaving(trip, steps)).sort((a, b) => a.at.getTime() - b.at.getTime());
+  return earlyArrival(dropCheckoutsAfterLeaving(trip, steps)).sort((a, b) => a.at.getTime() - b.at.getTime() || Number(a.kind === 'moveOn') - Number(b.kind === 'moveOn'));
+}
+
+/** What a stay is called in the plan: "the Airbnb", "ITC Grand Central". */
+const stayName = (c?: HotelCheckout, pinName?: string) => c?.hotelName?.trim() || pinName?.trim() || undefined;
+
+/**
+ * Moving on by road, with no flight or train: across town to the Airbnb.
+ * Pack the evening before, then set off when you check out. The sweep and
+ * checkout are the last hotel's own; checking in is the next one's.
+ */
+function roadSteps(trip: Pick<Trip, 'checkout' | 'stops'> & Partial<Pick<Trip, 'stay'>>, i: number): TimelineStep[] {
+  const stops = trip.stops ?? [];
+  const stop = stops[i];
+  const before = i === 0 ? trip.checkout : stops[i - 1].checkout;
+  if (stop.flight || stop.train || !before) return [];
+  const tz = before.timeZone;
+  const leave = zonedToInstant(before.checkout, tz);
+  const name = stayName(stop.checkout, stop.stay?.name);
+  const from = i === 0 ? trip.stay : stops[i - 1].stay;
+  const drive = from && stop.stay ? driveMinutes(from, stop.stay) : undefined;
+  const opens = stop.checkout?.checkIn ? zonedToInstant(stop.checkout.checkIn, stop.checkout.timeZone) : undefined;
+  // Time to kill between the two: say so, rather than arrive to a locked door.
+  const gap = opens ? Math.round((opens.getTime() - leave.getTime()) / 60000) - (drive ?? 0) : 0;
+  const address = stop.checkout?.notes?.trim().split('\n')[0];
+  const detail = [
+    drive && `About ${duration(drive)} by car`,
+    gap >= 60 && gap < 12 * 60 && `${duration(gap)} to spare before check-in at ${timeLabel(opens!, stop.checkout!.timeZone)}`,
+    address,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return [
+    step('stopPack', name ? `Pack to move to ${name}` : 'Pack to move on', zonedToInstant(`${dayBefore(before.checkout)}T${DEFAULTS.packTime}`, tz), tz, {
+      notify: true,
+      itemMoment: 'checkout',
+    }),
+    step('moveOn', name ? `Travel to ${name}` : 'Travel to your next stay', leave, tz, { notify: true, ...(detail && { detail }) }),
+  ].map((s) => ({ ...s, stop: stop.id }));
 }
 
 /** "Check in at the Airbnb", when the stay says when you can, with its notes. */
 function stayInSteps(c: HotelCheckout, stopId?: string, pinName?: string): TimelineStep[] {
   if (!c.checkIn) return [];
   const at = zonedToInstant(c.checkIn, c.timeZone);
-  const name = c.hotelName?.trim() || pinName?.trim();
+  const name = stayName(c, pinName);
   const s = step('stayIn', name ? `Check in at ${name}` : 'Check in', at, c.timeZone, {
     estimate: false,
     ...(c.notes?.trim() && { detail: c.notes.trim().split('\n')[0] }),
@@ -351,7 +390,7 @@ export function checkoutSteps(c: HotelCheckout): TimelineStep[] {
   const sweep = addMinutes(checkout, -c.sweepMinutesBefore);
   return [
     step('sweep', 'Sweep the room', sweep, tz, { notify: true, itemMoment: 'checkout' }),
-    step('checkout', 'Hotel checkout', checkout, tz, { estimate: false }),
+    step('checkout', c.hotelName?.trim() ? `Check out of ${c.hotelName.trim()}` : 'Check out', checkout, tz, { estimate: false }),
   ];
 }
 

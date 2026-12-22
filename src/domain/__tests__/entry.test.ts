@@ -142,8 +142,9 @@ describe('visa and form reminders', () => {
   it('works back from how long the visa takes', () => {
     const t = trip('BOM', 'SGN', '2027-02-05T09:40');
     const visa = prepTasks(t, { insurance: 'annual', passportCountry: 'IN' }).find((x) => x.kind === 'visa')!;
-    // 21 days, then 7 days before, at 20:00 in Mumbai.
-    expect(visa.remindAt.map((d) => d.toISOString())).toEqual(['2027-01-15T14:30:00.000Z', '2027-01-29T14:30:00.000Z']);
+    // The evening it's added, then from 21 days before every 3 days, at 20:00 in Mumbai.
+    const days = ['2026-11-01', '2027-01-15', '2027-01-18', '2027-01-21', '2027-01-24', '2027-01-27', '2027-01-30', '2027-02-02'];
+    expect(visa.remindAt.map((d) => d.toISOString())).toEqual(days.map((d) => `${d}T14:30:00.000Z`));
     const [r] = planPrepReminders(t, { insurance: 'annual', passportCountry: 'IN' }, new Date('2026-12-20T00:00:00Z')).filter((x) => x.kind === 'visa');
     expect(r.title).toBe('Get your Vietnam e-visa');
     expect(r.body).toBe('Apply at evisa.gov.vn. It takes about 3 working days. Open StashCall for the link and tick it off once you have it.');

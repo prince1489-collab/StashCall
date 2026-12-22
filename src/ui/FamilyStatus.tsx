@@ -32,8 +32,9 @@ export function FamilyStatus({ trip, now }: { trip: Trip; now: Date }) {
   if (going.length < 2 || !showStatus(trip, going, now)) return null;
   const me = going.find((p) => p.id === data.meId);
   const mine = me && statusOn(me, trip.id, now);
+  // Only people with the app can send one: nobody waits for news from the baby.
   // Your own news is the chips below, so only the others are listed.
-  const quiet = going.filter((p) => p.id !== data.meId && !statusOn(p, trip.id, now)).map((p) => p.name);
+  const quiet = going.filter((p) => p.id !== data.meId && p.ownPhone && !statusOn(p, trip.id, now)).map((p) => p.name);
   return (
     <View style={styles.box}>
       <Text style={styles.title}>Where everyone is</Text>

@@ -49,6 +49,12 @@ export async function pickTickets(): Promise<string[]> {
   return kept;
 }
 
+/** Picks one or more PDF tickets with the phone's file picker. Empty if cancelled. */
+export async function pickTicketPdfs(): Promise<string[]> {
+  const got = await File.pickFileAsync({ multipleFiles: true, mimeTypes: ['application/pdf'] });
+  return got.canceled ? [] : got.result.map((f) => f.uri);
+}
+
 /** Copies a shared or picked ticket image into the app. */
 export async function keepTicket(uri: string): Promise<string> {
   return keep(uri, ticketDir());

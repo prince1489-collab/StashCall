@@ -1,7 +1,7 @@
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AIRPORTS } from '../domain/airports';
-import { terminalPin } from '../domain/airportPins';
+import { airportPoint, terminalPin } from '../domain/airportPins';
 import { driverMessage, pickupDue, pickupText, pickupUpdate, rideFrom, rideTo, smsUrl, uberUrl, whatsappUrl } from '../domain/rides';
 import type { Places, Ride } from '../domain/rides';
 import type { Place } from '../domain/places';
@@ -152,6 +152,9 @@ export function JourneyRides({
   }
   return (
     <View>
+      {start && f.airport && !airportPoint(f.airport, f.terminal) ? (
+        <Text style={[styles.hint, dark && styles.onNavyMuted]}>No live traffic for this airport yet, so allow a bit extra.</Text>
+      ) : null}
       <RideLinks label="Ride to the airport" ride={to} dropoff={to.to} pin={terminalPin(f.airport, f.terminal)} pickup={start} dark={dark} />
       {from ? (
         <RideLinks

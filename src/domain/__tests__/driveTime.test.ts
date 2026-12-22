@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { distanceKm, driveMinutes, withHomeTimes, withStayTimes } from '../driveTime';
+import { distanceKm, driveMinutes } from '../mapDistance';
+import { withHomeTimes, withStayTimes } from '../driveTime';
 import type { FlightLeg, Trip } from '../types';
 
 const leg = (o: Partial<FlightLeg>) =>

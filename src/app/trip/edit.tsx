@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { DEFAULTS, withChildrenTime } from '../../domain/defaults';
+import { BLANK, chosen, fillZones, isSet, missing, type Blank, type Blanks } from '../../domain/tripDraft';
+import { lastDrive } from '../../domain/afterTrip';
 import { savedItems } from '../../domain/household';
-import { setPersonFlights, travellers, tripFor } from '../../domain/people';
+import { addPerson, setPersonFlights, travellers, tripFor } from '../../domain/people';
 import { addTickets } from '../../domain/tickets';
 import { draftFromTicket, joinLegs, flightLeg, isReturnOf, withHotelCheckout, withLookup } from '../../domain/ticketDraft';
 import { lookupFlight } from '../../live/api';
@@ -18,10 +20,12 @@ import { CountryPicker } from '../../ui/CountryPicker';
 import { WhoGoing } from '../../ui/WhoGoing';
 import { newTripGoing } from '../../domain/groups';
 import type { FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
+import { defaultTrain } from '../../domain/trains';
 import { blankStop, checkoutStop, stopName, withReadStops } from '../../domain/stops';
-import { deletePhoto, pickTickets } from '../../storage/photos';
+import { deletePhoto, pickTicketPdfs, pickTickets } from '../../storage/photos';
+import { pdfPages } from '../../tickets/PdfPages';
 import { newId } from '../../storage/store';
-import { readProblem, readTicket } from '../../tickets/readTicket';
+import { readPdfTicket, readProblem, readTicket, warmReader } from '../../tickets/readTicket';
 import { noteChecked, noteReading } from '../../reports/reports';
 import { savedTimes } from '../../reports/summary';
 import { removeEmailById } from '../../inbox/api';
@@ -45,6 +49,7 @@ import {
   formatMinutes,
   styles as formStyles,
   zoneLabel,
+  type DatePart,
 } from '../../ui/Form';
 import { Timeline } from '../../ui/Timeline';
 import { colors, space } from '../../ui/theme';
@@ -89,6 +94,7 @@ function newCheckout(): HotelCheckout {
   };
 }
 
+const monthOf = (local: string) => new Date(`${local.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
 const cityOf = (code: string) => AIRPORTS[code]?.city;
 
 export default function EditTrip() {
@@ -123,6 +129,13 @@ export default function EditTrip() {
   const [flight, setFlight] = useState<FlightLeg>(
     startFlights?.flight ?? existing?.flight ?? defaultFlight(localDaysFromNow(7, 10), deviceZone(), true),
   );
+  // Dates nobody has chosen yet. They show as "Choose", and never reach the plan.
+  const [blanks, setBlanks] = useState<Blanks>(() => ({
+    ...(!startFlights?.flight && !existing?.flight && { flight: BLANK }),
+    ...(!startFlights?.returnFlight && !existing?.returnFlight && { returnFlight: BLANK }),
+    ...(!existing?.checkout && { checkout: { date: true } }),
+  }));
+  const choose = (key: string, part?: DatePart) => setBlanks((b) => chosen(b, key, part));
   const [hasCheckout, setHasCheckout] = useState(!!existing?.checkout);
   const [checkout, setCheckout] = useState<HotelCheckout>(existing?.checkout ?? newCheckout());
   // Further stops on a multi-stop trip: the same for everyone going.
@@ -131,14 +144,25 @@ export default function EditTrip() {
   const [entryCountries, setEntryCountries] = useState<string[]>(existing?.entryCountries ?? []);
   const [pickingCountry, setPickingCountry] = useState(false);
   const setStop = (id: string, patch: Partial<Stop>) => setStops((all) => all.map((s) => (s.id === id ? { ...s, ...patch } : s)));
-  const addStop = () =>
-    setStops((all) => {
-      const last = all[all.length - 1];
-      const before = last
-        ? { flight: last.flight, checkout: last.checkout }
-        : { flight: hasFlight ? flight : undefined, checkout: hasCheckout ? checkout : undefined };
-      return [...all, blankStop(newId(), before, defaultFlight, deviceZone())];
-    });
+  /** The next place to stay: across town by default, so no flight is made up. */
+  const addPlace = () => {
+    const id = newId();
+    const before = stops[stops.length - 1]?.checkout ?? (hasCheckout ? checkout : undefined);
+    const beforeSet = stops.length > 0 ? isSet(blanks, `${stops[stops.length - 1].id}:checkout`) : isSet(blanks, 'checkout');
+    const from = before && beforeSet ? before.checkout.slice(0, 10) : undefined;
+    setBlanks((b) => ({ ...b, [`${id}:checkout`]: { date: true } }));
+    setStops((all) => [
+      ...all,
+      {
+        id,
+        checkout: {
+          ...newCheckout(),
+          // The picker opens on the day they leave the last place.
+          ...(from && { checkout: `${from}T11:00` }),
+        },
+      },
+    ]);
+  };
   const [hasReturn, setHasReturn] = useState(!!startFlights?.returnFlight);
   const [returnFlight, setReturnFlight] = useState<FlightLeg>(
     startFlights?.returnFlight ?? existing?.returnFlight ?? defaultFlight(localDaysFromNow(14, 10), deviceZone(), true),
@@ -167,6 +191,27 @@ export default function EditTrip() {
   const readLegs = useRef<{ flight: FlightLeg[]; returnFlight: FlightLeg[] }>({ flight: [], returnFlight: [] });
   // False while the flight is still the blank form's placeholder.
   const flightTouched = useRef(false);
+
+  // Children going need longer to get ready: applied to flights already on
+  // the form and any a ticket adds, unless the time was changed by hand.
+  const kidsGoing = data.owners.some((p) => p.child && going.includes(p.id));
+  const hadKids = useRef(!!existing && kidsGoing);
+  useEffect(() => {
+    if (!kidsGoing || hadKids.current) return;
+    setFlight((f) => withChildrenTime(f, true)!);
+    setReturnFlight((f) => withChildrenTime(f, true)!);
+    setStops((all) => (all.some((x) => x.flight) ? all.map((x) => (x.flight ? { ...x, flight: withChildrenTime(x.flight, true) } : x)) : all));
+  }, [kidsGoing, readNote]);
+  // The drive to an airport they've left from before starts from last time's, not a guess.
+  const fromAirport = flight.airport;
+  useEffect(() => {
+    const last = existing ? undefined : lastDrive(data.trips, fromAirport);
+    if (last) setFlight((f) => (f.travelMinutes === DEFAULTS.travelMinutes ? { ...f, travelMinutes: last } : f));
+  }, [fromAirport]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Google's text reader downloads on first use: start that while the person looks at the form.
+  useEffect(() => {
+    if (!existing) void warmReader();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The flights a booking read now joins, when it's for the same day: the
@@ -221,10 +266,13 @@ export default function EditTrip() {
     }
     setJoined({});
   };
+  /** The form was closed while a PDF was still being drawn. */
+  const gone = useRef(false);
   const addedRef = useRef(added);
   addedRef.current = added;
   useEffect(
     () => () => {
+      gone.current = true;
       if (!saved.current) for (const t of addedRef.current) deletePhoto(t.uri);
     },
     [],
@@ -251,7 +299,8 @@ export default function EditTrip() {
    * the zone of the airport the stop's flight lands at, the stop's own
    * sweep setting if it had one.
    */
-  const putStopCheckout = (stopId: string, proposed: HotelCheckout) =>
+  const putStopCheckout = (stopId: string, proposed: HotelCheckout) => {
+    choose(`${stopId}:checkout`);
     setStops((all) =>
       all.map((x) => {
         if (x.id !== stopId) return x;
@@ -260,6 +309,7 @@ export default function EditTrip() {
         return { ...x, checkout: { ...x.checkout, ...proposed, sweepMinutesBefore: x.checkout?.sweepMinutesBefore ?? proposed.sweepMinutesBefore, timeZone: zone, timeZoneConfirmed: !!code } };
       }),
     );
+  };
 
   /** `problem` says why nothing was read, when the reader itself failed. */
   const applyTicket = (d: TicketDetails, problem?: string) => {
@@ -273,9 +323,10 @@ export default function EditTrip() {
     }
     // A screenshot of just the flight home, for a trip that already has its
     // outbound flight: fill in the flight home and leave the rest alone.
-    const outbound = hasFlight && (existing?.flight || flightTouched.current) ? flight : undefined;
+    const outbound = hasFlight && (existing?.flight || flightTouched.current) && isSet(blanks, 'flight') ? flight : undefined;
     if (outbound && !d.returnFlight && !d.checkout && isReturnOf(outbound, d)) {
       fromTicket.current.returnFlight = true;
+      choose('returnFlight');
       setHasReturn(true);
       setReturnFlight(read(personId, 'returnFlight', flightLeg(d, hasCheckout ? checkout.timeZone : deviceZone(), hasCheckout && !!checkout.timeZoneConfirmed)));
       setReadNote(`Added your flight home: ${describeTicket(d, formatLocalDate)}. Check the times before saving.`);
@@ -286,6 +337,7 @@ export default function EditTrip() {
     // flight: add the flight home and keep the user's outbound settings.
     if (outbound && draft.returnFlight && d.departure === outbound.departure) {
       fromTicket.current.returnFlight = true;
+      choose('returnFlight');
       setHasReturn(true);
       setReturnFlight(read(personId, 'returnFlight', draft.returnFlight));
       setReadNote(`Added your flight home: ${describeTicket(d.returnFlight!, formatLocalDate)}. Check the times before saving.`);
@@ -295,6 +347,7 @@ export default function EditTrip() {
     if (draft.flight) {
       fromTicket.current.flight = true;
       flightTouched.current = true;
+      choose('flight');
       setHasFlight(true);
       setFlight(read(personId, 'flight', draft.flight));
     } else if (!existing && !flightTouched.current) {
@@ -310,11 +363,13 @@ export default function EditTrip() {
     if (draft.checkout && laterStop) {
       putStopCheckout(laterStop, draft.checkout);
     } else if (draft.checkout) {
+      choose('checkout');
       setHasCheckout(true);
       setCheckout(hotelCheckout(draft.checkout, !!draft.flight));
     }
     if (draft.returnFlight) {
       fromTicket.current.returnFlight = true;
+      choose('returnFlight');
       setHasReturn(true);
       setReturnFlight(read(personId, 'returnFlight', draft.returnFlight));
     }
@@ -328,9 +383,10 @@ export default function EditTrip() {
 
   useEffect(() => {
     if (personMode || nameTouched.current || !hasFlight) return;
-    const auto = autoTripName(flight, cityOf);
+    const country = entryCountries.length > 0 ? countryName(entryCountries[0]) : undefined;
+    const auto = autoTripName(flight, cityOf) || (country && isSet(blanks, 'flight') ? `${country} in ${monthOf(flight.departure)}` : undefined);
     if (auto) setName(auto);
-  }, [personMode, hasFlight, flight]);
+  }, [personMode, hasFlight, flight, entryCountries, blanks]);
 
   // Picking someone else shows their flights, except a leg read from the
   // screenshot, which is what the user is assigning to them.
@@ -340,6 +396,12 @@ export default function EditTrip() {
     if (!editing || shownFor === firstPerson.current) return;
     firstPerson.current = shownFor;
     const theirs = shownFor ? tripFor(currentTrip!, shownFor) : currentTrip!;
+    // Their saved flights are chosen dates; with none, the form's date is still a placeholder.
+    setBlanks((b) => ({
+      ...b,
+      ...(!fromTicket.current.flight && { flight: theirs.flight ? undefined : BLANK }),
+      ...(!fromTicket.current.returnFlight && { returnFlight: theirs.returnFlight ? undefined : BLANK }),
+    }));
     if (!fromTicket.current.flight) {
       setHasFlight(!!theirs.flight);
       if (theirs.flight) setFlight(theirs.flight);
@@ -379,7 +441,7 @@ export default function EditTrip() {
     if (useful.length <= 1) return applyTicket(useful[0] ?? list[0] ?? {}, problem);
     const s = sortJourneys(useful, deviceZone());
     // Only the way home, for a trip that already has its way there.
-    const outbound = hasFlight && (existing?.flight || flightTouched.current) ? flight : undefined;
+    const outbound = hasFlight && (existing?.flight || flightTouched.current) && isSet(blanks, 'flight') ? flight : undefined;
     const one = s.flight;
     if (one && !s.returnFlight && outbound) {
       const airport = (code?: string) => (code ? AIRPORTS[code] : undefined);
@@ -407,6 +469,7 @@ export default function EditTrip() {
     if (s.flight) {
       fromTicket.current.flight = true;
       flightTouched.current = true;
+      choose('flight');
       setHasFlight(true);
       setFlight(read(personId, 'flight', s.flight));
     } else if (!existing && !flightTouched.current) {
@@ -414,11 +477,13 @@ export default function EditTrip() {
       setHasFlight(false);
     }
     if (firstCheckout) {
+      choose('checkout');
       setHasCheckout(true);
       setCheckout(hotelCheckout(draftFromTicket(firstCheckout, deviceZone()).checkout!, !!s.flight));
     }
     if (s.returnFlight) {
       fromTicket.current.returnFlight = true;
+      choose('returnFlight');
       setHasReturn(true);
       setReturnFlight(read(personId, 'returnFlight', s.returnFlight));
     }
@@ -466,13 +531,61 @@ export default function EditTrip() {
     }
   };
 
-  const draft = {
-    flight: hasFlight ? flight : undefined,
-    checkout: hasCheckout ? checkout : undefined,
-    stops: stops.length > 0 ? stops : undefined,
-    returnFlight: hasReturn ? returnFlight : undefined,
+  // What's really been filled in, with each place's time zone worked out from
+  // its airport or the place before it.
+  const fillFromPdf = async () => {
+    const paths = await pickTicketPdfs().catch(() => []);
+    if (paths.length === 0) return;
+    setReading(true);
+    try {
+      const readings = [];
+      for (const path of paths) readings.push(await readPdfTicket(path));
+      noteReading('form', readings);
+      // Its first pages are kept as pictures, to open at the gate without signal.
+      const pages: Ticket[] = [];
+      for (const path of paths) for (const uri of await pdfPages(path)) pages.push({ id: newId(), uri, addedAt: new Date().toISOString() });
+      if (gone.current) return pages.forEach((t) => deletePhoto(t.uri));
+      setAdded((a) => [...a, ...pages]);
+      keptNothing.current = true;
+      applyTickets(
+        readings.map((r) => r.details),
+        readings.map(readProblem).find(Boolean),
+      );
+      const text = readings.map((r) => r.text).filter(Boolean).join('\n\n—\n\n');
+      setReadText(text || null);
+      setShowText(false);
+      followPassenger(text);
+    } finally {
+      keptNothing.current = false;
+      setReading(false);
+    }
   };
-  const preview = useMemo(() => buildTimeline(draft), [hasFlight, flight, hasCheckout, checkout, stops, hasReturn, returnFlight]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const addTicket = () =>
+    Alert.alert('Add my ticket', 'One booking or several. StashCall reads them on your phone.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'PDF', onPress: () => void fillFromPdf() },
+      { text: 'Photos', onPress: () => void fillFromScreenshot() },
+    ]);
+
+  const draft = fillZones(
+    {
+      flight: hasFlight && isSet(blanks, 'flight') ? flight : undefined,
+      checkout: hasCheckout && isSet(blanks, 'checkout') ? checkout : undefined,
+      stops:
+        stops.length > 0
+          ? stops.map((s) => ({
+              ...s,
+              flight: isSet(blanks, `${s.id}:flight`) ? s.flight : undefined,
+              checkout: isSet(blanks, `${s.id}:checkout`) ? s.checkout : undefined,
+            }))
+          : undefined,
+      returnFlight: hasReturn && isSet(blanks, 'returnFlight') ? returnFlight : undefined,
+    },
+    entryCountries,
+  );
+  const todo = missing({ hasFlight, flightNumber: flight.flightNumber, hasCheckout, stops, hasReturn }, blanks);
+  const preview = useMemo(() => buildTimeline(draft), [blanks, hasFlight, flight, hasCheckout, checkout, stops, hasReturn, returnFlight, entryCountries]); // eslint-disable-line react-hooks/exhaustive-deps
   const setR = (patch: Partial<FlightLeg>) => setReturnFlight((f) => ({ ...f, ...patch }));
 
   const setF = (patch: Partial<FlightLeg>) => {
@@ -495,16 +608,21 @@ export default function EditTrip() {
 
   // Abroad, the phone's zone is usually the wrong guess for the hotel, and a
   // wrong zone moves the sweep and checkout reminders by hours. Make it a choice.
-  const zoneUnset = hasCheckout && hasFlight && flight.international && !checkout.timeZoneConfirmed;
+  const zoneUnset = !!draft.checkout && !!draft.flight?.international && !draft.checkout.timeZoneConfirmed;
   // Same for the flight home: it leaves from wherever you are staying.
-  const returnZoneUnset = hasReturn && hasFlight && flight.international && !returnFlight.timeZoneConfirmed;
+  const returnZoneUnset = !!draft.returnFlight && !!draft.flight?.international && !draft.returnFlight.timeZoneConfirmed;
   // Each stop abroad: where its flight leaves from, and where its hotel is.
   // Abroad anywhere on the trip: a domestic first flight can still go on abroad later.
-  const abroad = [hasFlight ? flight : undefined, ...stops.map((s) => s.flight), hasReturn ? returnFlight : undefined].some((f) => f?.international);
+  const abroad = [draft.flight, ...stops.map((s) => s.flight), draft.returnFlight].some((f) => f?.international);
   const stopZoneUnset = (s: Stop) => abroad && ((!!s.flight && !s.flight.timeZoneConfirmed) || (!!s.checkout && !s.checkout.timeZoneConfirmed));
-  const stopsUnset = stops.filter(stopZoneUnset);
+  const stopsUnset = (draft.stops ?? []).filter(stopZoneUnset);
+  const zonesLeft = zoneUnset || returnZoneUnset || stopsUnset.length > 0;
   const stopsZoneAlert = () =>
     Alert.alert('Choose the time zones for each stop', 'Pick where each stop’s flight leaves from and where its hotel is, so those reminders arrive on time.');
+
+  // Saying which country answers every time zone at once, so ask that first.
+  const needWhere = zonesLeft && hasFlight && flight.international && !flight.destination && entryCountries.length === 0;
+  const zonesHint = needWhere ? 'Choose where you’re going under “Where to?”, so the times are right.' : 'Choose the time zones marked “Choose” above.';
 
   /** Flights for the people picked; the rest of the trip (name, who's going, checkout) as for everyone. */
   const savePerson = async () => {
@@ -524,16 +642,16 @@ export default function EditTrip() {
     const tripId = currentTrip.id;
     saved.current = true;
     noteSavedReading();
-    const out = hasFlight ? flight : undefined;
-    const home = hasReturn ? returnFlight : undefined;
+    const out = draft.flight;
+    const home = draft.returnFlight;
     const refs = findBookingRefs(readText);
     await update((d) => {
       // The shared part first: the trip's own flights stay as they are.
       const shared = (t: Trip): Trip => ({
         ...t,
         name: name.trim() || t.name,
-        checkout: hasCheckout ? checkout : undefined,
-        stops: stops.length > 0 ? stops : undefined,
+        checkout: draft.checkout,
+        stops: draft.stops,
         entryCountries: entryCountries.length > 0 ? entryCountries : undefined,
         travellerIds: data.owners.length > 0 && data.owners.some((p) => !going.includes(p.id)) ? going : undefined,
       });
@@ -560,10 +678,7 @@ export default function EditTrip() {
 
   const save = async () => {
     if (personMode) return savePerson();
-    if (!hasFlight && !hasCheckout && !hasReturn && !stops.some((s) => s.flight || s.checkout)) {
-      Alert.alert('Add a flight or a hotel checkout', 'StashCall needs at least one time to plan around.');
-      return;
-    }
+    if (todo) return;
     if (zoneUnset) {
       Alert.alert("Choose the hotel's time zone", 'Pick where the hotel is, so the checkout reminders arrive on time.');
       return;
@@ -576,18 +691,16 @@ export default function EditTrip() {
       return;
     }
     if (stopsUnset.length > 0) return stopsZoneAlert();
-    // A new trip with small children going: longer to get ready.
-    const kids = !existing && data.owners.some((p) => p.child && going.includes(p.id));
     const trip: Trip = {
       // Keep everything else the trip holds (insurance and visa answers,
       // document photos, visa expiry); the fields below are what this form edits.
       ...existing,
       id: existing?.id ?? newId(),
       name: name.trim() || 'My trip',
-      flight: withChildrenTime(draft.flight, kids),
+      flight: draft.flight,
       checkout: draft.checkout,
-      stops: kids ? draft.stops?.map((s) => (s.flight ? { ...s, flight: withChildrenTime(s.flight, true) } : s)) : draft.stops,
-      returnFlight: withChildrenTime(draft.returnFlight, kids),
+      stops: draft.stops,
+      returnFlight: draft.returnFlight,
       entryCountries: entryCountries.length > 0 ? entryCountries : undefined,
       // A new trip starts with every saved item; the Items tab can take some off.
       itemIds: existing?.itemIds ?? savedItems(data.items).map((i) => i.id),
@@ -607,10 +720,9 @@ export default function EditTrip() {
     clearEmail();
     // Ask at the moment it obviously matters: right after planning a trip.
     await askPermission();
-    router.back();
-    // First trip and nothing saved yet: go straight to picking items, or the
-    // reminders have nothing to name.
-    if (savedItems(data.items).length === 0) router.navigate('/items');
+    // A new trip shows what it worked out: when to leave, and whether the phone will ring.
+    if (existing) router.back();
+    else router.replace({ pathname: '/ready', params: { trip: trip.id } });
   };
 
   const remove = () => {
@@ -660,18 +772,16 @@ export default function EditTrip() {
         {reading ? (
           <View style={styles.readingRow}>
             <ActivityIndicator color={colors.accent} />
-            <Text style={styles.fillHint}>Reading your screenshots… The first time can take up to a minute.</Text>
+            <Text style={styles.fillHint}>Reading your ticket… The first time can take up to a minute.</Text>
           </View>
         ) : (
-          <Text style={styles.fillLink} onPress={fillFromScreenshot} accessibilityRole="button">
-            Add screenshots
-          </Text>
+          <PrimaryButton label={existing ? 'Add another ticket' : 'Add my ticket'} onPress={addTicket} />
         )}
         <Text style={styles.fillHint}>
           {readNote ??
             (existing
               ? 'Another booking for this trip? StashCall reads it on your phone.'
-              : 'One booking or all of them. StashCall reads them on your phone and plans the way there and back.')}
+              : 'A screenshot, photo or PDF. StashCall fills in the rest, or you can type it in below.')}
         </Text>
         {namedPerson && namedPerson.id !== personId ? (
           <Text
@@ -705,25 +815,10 @@ export default function EditTrip() {
         ) : null}
       </View>
 
-      <Section title="Trip name">
-        <TextInput
-          value={name}
-          onChangeText={typeName}
-          placeholder="Milan in December"
-          placeholderTextColor={colors.muted}
-          style={[styles.input, styles.name]}
-          accessibilityLabel="Trip name"
-          multiline
-          submitBehavior="blurAndSubmit"
-          returnKeyType="done"
-        />
+      <Section title="Who's travelling?">
+        {data.owners.length > 0 ? <WhoGoing going={going} onChange={setGoing} /> : null}
+        <AddTraveller first={data.owners.length === 0} onAdded={(id) => setGoing((g) => [...g, id])} />
       </Section>
-
-      {data.owners.length > 0 ? (
-        <Section title="Who's going?">
-          <WhoGoing going={going} onChange={setGoing} />
-        </Section>
-      ) : null}
 
       {editing && goingPeople.length > 1 ? (
         <Section title="Whose flights?">
@@ -767,9 +862,13 @@ export default function EditTrip() {
                   : undefined
               }
               value={flight.departure}
-              onChange={(departure) => setF({ departure })}
+              blank={blanks.flight}
+              onChange={(departure, part) => {
+                choose('flight', part);
+                setF({ departure });
+              }}
             />
-            <FlightNumberRow key={`out-${personId}`} leg={flight} onChange={setF} onFound={(d) => { flightTouched.current = true; setFlight((f) => withLookup(f, d)); }} />
+            <FlightNumberRow key={`out-${personId}`} leg={flight} noDate={!!blanks.flight?.date} onChange={setF} onFound={(d) => { flightTouched.current = true; choose('flight'); setFlight((f) => withLookup(f, d)); }} />
             <Connections leg={flight} onChange={(connections) => setF({ connections })} />
             <SwitchRow label="International" value={flight.international} onChange={setInternational} />
             {flight.international ? (
@@ -808,58 +907,65 @@ export default function EditTrip() {
                 onChange={(packTime) => setF({ packTime })}
               />
             </FoldedRows>
-            <Landing leg={flight} place="hotel" onChange={setF} />
+            {isSet(blanks, 'flight') ? <Landing leg={flight} place="hotel" onChange={setF} /> : null}
           </>
         ) : null}
       </Section>
 
-      <Section title={stops.length > 0 ? `Hotel checkout${hasFlight && flight.destination ? `, ${AIRPORTS[flight.destination]?.city ?? flight.destination}` : ', first stop'}` : 'Hotel checkout'}>
-        <SwitchRow
-          label="Remind me before checkout"
-          hint="A room sweep for your items"
-          value={hasCheckout}
-          onChange={setHasCheckout}
+      <Text style={formStyles.sectionTitle}>Where are you staying?</Text>
+      {hasCheckout ? (
+        <PlaceCard
+          c={checkout}
+          blank={blanks.checkout}
+          unsetZone={zoneUnset && !needWhere}
+          zone={draft.checkout?.timeZone ?? checkout.timeZone}
+          startDay={hasFlight && isSet(blanks, 'flight') ? (flight.lands ?? flight.departure).slice(0, 10) : undefined}
+          onChange={setC}
+          onChoose={(part) => choose('checkout', part)}
+          onRemove={() => setHasCheckout(false)}
         />
-        {hasCheckout ? (
-          <>
-            <DateTimeRow label="Checkout" value={checkout.checkout} onChange={(v) => setC({ checkout: v })} />
-            <ZoneRow
-              label="Hotel time zone"
-              hint="Where the hotel is"
-              value={checkout.timeZone}
-              unset={zoneUnset}
-              onChange={(timeZone) => setC({ timeZone, timeZoneConfirmed: true })}
-            />
-            <FoldedRows label="Room sweep" summary={`${formatMinutes(checkout.sweepMinutesBefore)} before checkout`}>
-              <MinutesStepper
-                label="Sweep the room"
-                hint="Before checkout"
-                value={checkout.sweepMinutesBefore}
-                onChange={(sweepMinutesBefore) => setC({ sweepMinutesBefore })}
-                min={15}
-                max={180}
-              />
-            </FoldedRows>
-            <StayDetails c={checkout} startDay={(hasFlight ? (flight.lands ?? flight.departure) : checkout.checkout).slice(0, 10)} onChange={setC} />
-          </>
-        ) : null}
-      </Section>
-
-      {stops.map((s, i) => (
-        <StopSection
-          key={s.id}
-          stop={s}
-          index={i}
-          where={stopName(s, i, draft)}
-          abroad={abroad}
-          onChange={(patch) => setStop(s.id, patch)}
-          onRemove={() => setStops((all) => all.filter((x) => x.id !== s.id))}
-        />
-      ))}
-      <Text style={styles.addStop} onPress={addStop} accessibilityRole="button">
-        + Add a stop
-      </Text>
-      <Text style={styles.addStopHint}>Going somewhere else before home?</Text>
+      ) : (
+        <Text style={styles.addStop} onPress={() => setHasCheckout(true)} accessibilityRole="button">
+          + Add a hotel or Airbnb
+        </Text>
+      )}
+      {stops.map((s, i) => {
+        const before = i > 0 ? stops[i - 1].checkout : hasCheckout ? checkout : undefined;
+        const beforeSet = isSet(blanks, i > 0 ? `${stops[i - 1].id}:checkout` : 'checkout');
+        const filled = draft.stops?.[i];
+        return (
+          <StopCard
+            key={s.id}
+            stop={s}
+            where={stopName(s, i, draft)}
+            blanks={blanks}
+            abroad={abroad}
+            unsetZones={!!filled && !needWhere && stopZoneUnset(filled)}
+            filled={filled}
+            leftBefore={before && beforeSet ? before.checkout.slice(0, 10) : undefined}
+            onChoose={choose}
+            onFly={() => {
+              const from = before && beforeSet ? before.checkout : localDaysFromNow(9, 10);
+              const blank = blankStop(s.id, { flight: hasFlight ? flight : undefined, checkout: before }, defaultFlight, deviceZone()).flight!;
+              setBlanks((b) => ({ ...b, [`${s.id}:flight`]: BLANK }));
+              // Its zone is worked out from the place before, not guessed here.
+              setStop(s.id, { train: undefined, flight: { ...withChildrenTime(blank, kidsGoing)!, departure: `${from.slice(0, 10)}T10:00`, timeZoneConfirmed: undefined } });
+            }}
+            onChange={(patch) => setStop(s.id, patch)}
+            onAddStay={() => {
+              setBlanks((b) => ({ ...b, [`${s.id}:checkout`]: { date: true } }));
+              setStop(s.id, { checkout: newCheckout() });
+            }}
+            onRemove={() => setStops((all) => all.filter((x) => x.id !== s.id))}
+          />
+        );
+      })}
+      {hasCheckout || stops.length > 0 ? (
+        <Text style={styles.addStop} onPress={addPlace} accessibilityRole="button">
+          + Add another place
+        </Text>
+      ) : null}
+      <View style={{ height: space.l }} />
 
       <Section title="Flight home">
         <SwitchRow
@@ -874,10 +980,15 @@ export default function EditTrip() {
               label="Departs"
               hint={returnFlight.airport ? `${returnFlight.airport}, ${zoneLabel(returnFlight.timeZone)} time` : undefined}
               value={returnFlight.departure}
-              onChange={(departure) => setR({ departure })}
+              blank={blanks.returnFlight}
+              onChange={(departure, part) => {
+                choose('returnFlight', part);
+                setR({ departure });
+              }}
             />
-            <FlightNumberRow key={`home-${personId}`} leg={returnFlight} onChange={setR} onFound={(d) => setReturnFlight((f) => ({ ...withLookup(f, d), timeZoneConfirmed: true }))} />
+            <FlightNumberRow key={`home-${personId}`} leg={returnFlight} noDate={!!blanks.returnFlight?.date} onChange={setR} onFound={(d) => { choose('returnFlight'); setReturnFlight((f) => ({ ...withLookup(f, d), timeZoneConfirmed: true })); }} />
             <Connections leg={returnFlight} onChange={(connections) => setR({ connections })} />
+            {(returnZoneUnset && !needWhere) || (returnFlight.timeZoneConfirmed && !returnFlight.airport) ? (
             <ZoneRow
               label="Flying home from"
               title="Flying home from"
@@ -885,6 +996,7 @@ export default function EditTrip() {
               unset={returnZoneUnset}
               onChange={(timeZone) => setR({ timeZone, timeZoneConfirmed: true })}
             />
+            ) : null}
             <FoldedRows label="Timings" summary={timingSummary(returnFlight)}>
               <MinutesStepper
                 label="Hotel to airport"
@@ -900,20 +1012,30 @@ export default function EditTrip() {
                 min={30}
               />
             </FoldedRows>
-            <Landing leg={returnFlight} place="home" onChange={setR} />
+            {isSet(blanks, 'returnFlight') ? <Landing leg={returnFlight} place="home" onChange={setR} /> : null}
           </>
         ) : null}
+      </Section>
+
+      <Section title="Trip name">
+        <TextInput
+          value={name}
+          onChangeText={typeName}
+          placeholder="Milan in December"
+          placeholderTextColor={colors.muted}
+          style={[styles.input, styles.name]}
+          accessibilityLabel="Trip name"
+          multiline
+          submitBehavior="blurAndSubmit"
+          returnKeyType="done"
+        />
       </Section>
 
       {preview.length > 0 ? (
         <View style={formStyles.section}>
           <Text style={formStyles.sectionTitle}>Your plan</Text>
           {inPast ? <Text style={styles.warn}>These times are in the past.</Text> : null}
-          {zoneUnset ? <Text style={styles.warn}>Checkout times will show once you choose the hotel's time zone.</Text> : null}
-          {returnZoneUnset ? (
-            <Text style={styles.warn}>Your flight home will show once you choose where you fly home from.</Text>
-          ) : null}
-          {stopsUnset.length > 0 ? <Text style={styles.warn}>Each stop will show once you choose its time zones.</Text> : null}
+          {zonesLeft ? <Text style={styles.warn}>The rest of your plan shows here once StashCall knows where you’re going.</Text> : null}
           {!showPlan ? (
             <Text style={styles.addLanding} onPress={() => setShowPlan(true)} accessibilityRole="button">
               Show the plan with these changes ›
@@ -932,7 +1054,8 @@ export default function EditTrip() {
         </View>
       ) : null}
 
-      <PrimaryButton label="Save trip" onPress={save} />
+      {todo ? <Text style={styles.todo}>{todo}</Text> : zonesLeft ? <Text style={styles.todo}>{zonesHint}</Text> : null}
+      <PrimaryButton label="Save trip" onPress={save} disabled={!!todo || zonesLeft} />
       {existing ? (
         <Text style={styles.delete} onPress={remove} accessibilityRole="button">
           Delete trip
@@ -942,68 +1065,225 @@ export default function EditTrip() {
   );
 }
 
-/**
- * A further stop on a multi-stop trip: the flight there, planned from the
- * hotel before it like the flight home, then its own hotel checkout.
- */
-function StopSection({
-  stop,
-  index,
-  where,
-  abroad,
+/** Someone new going on the trip, added without leaving the form. */
+function AddTraveller({ first, onAdded }: { first: boolean; onAdded: (id: string) => void }) {
+  const { update } = useAppData();
+  const [open, setOpen] = useState(first);
+  const [name, setName] = useState('');
+  const [child, setChild] = useState(false);
+  const add = async () => {
+    const clean = name.trim();
+    if (!clean) return;
+    const id = newId();
+    await update((d) => addPerson(d, { id, name: clean, ...(child && !first && { child: true }) }));
+    onAdded(id);
+    setName('');
+    setChild(false);
+  };
+  if (!open)
+    return (
+      <Text style={styles.addLanding} onPress={() => setOpen(true)} accessibilityRole="button">
+        + Add someone
+      </Text>
+    );
+  return (
+    <>
+      <View style={styles.addPerson}>
+        <TextInput
+          value={name}
+          onChangeText={setName}
+          placeholder={first ? 'Your name' : 'Name'}
+          placeholderTextColor={colors.muted}
+          style={styles.addPersonInput}
+          onSubmitEditing={add}
+          returnKeyType="done"
+          accessibilityLabel={first ? 'Your name' : 'Name of someone else going'}
+        />
+        <PillButton label="Add" onPress={() => void add()} todo={!!name.trim()} />
+      </View>
+      {first ? (
+        <Text style={styles.personHint}>Then add anyone going with you. Children get their own packing ideas and more time to get ready.</Text>
+      ) : (
+        <SwitchRow label="A child" hint="More time to get ready, and nappies, milk and toys on the list" value={child} onChange={setChild} />
+      )}
+    </>
+  );
+}
+
+/** One place you're staying: its name, when you arrive and when you leave. The rest is folded away. */
+function PlaceFields({
+  c,
+  blank,
+  unsetZone,
+  zone,
+  startDay,
   onChange,
+  onChoose,
+}: {
+  c: HotelCheckout;
+  blank?: Blank;
+  /** Nothing says where this is, so the time zone has to be picked. */
+  unsetZone: boolean;
+  /** The zone worked out for it, to show. */
+  zone: string;
+  /** The day you're likely to arrive, to open the calendar on. */
+  startDay?: string;
+  onChange: (patch: Partial<HotelCheckout>) => void;
+  onChoose: (part?: DatePart) => void;
+}) {
+  const day = startDay ?? (blank?.date ? localDaysFromNow(7, 15) : c.checkout).slice(0, 10);
+  return (
+    <>
+      <TextInput
+        value={c.hotelName ?? ''}
+        onChangeText={(hotelName) => onChange({ hotelName: hotelName || undefined })}
+        placeholder="Name, like “City Hotel” or “Airbnb”"
+        placeholderTextColor={colors.muted}
+        style={styles.stayNotes}
+        accessibilityLabel="Name of the place"
+      />
+      <DateTimeRow
+        label="Check in"
+        value={c.checkIn ?? `${day}T15:00`}
+        blank={c.checkIn ? undefined : { date: true, time: true }}
+        onChange={(checkIn) => onChange({ checkIn })}
+      />
+      <DateTimeRow
+        label="Check out"
+        // The calendar opens on the day you arrive, not on a guess.
+        value={blank?.date && c.checkIn ? `${c.checkIn.slice(0, 10)}T${c.checkout.slice(11)}` : c.checkout}
+        blank={blank}
+        onChange={(checkout, part) => {
+          onChoose(part);
+          onChange({ checkout });
+        }}
+      />
+      {unsetZone ? (
+        <ZoneRow label="Time zone" hint="Where this place is" value={c.timeZone} unset onChange={(timeZone) => onChange({ timeZone, timeZoneConfirmed: true })} />
+      ) : null}
+      <FoldedRows label="Address and reminders" summary={c.notes?.trim().split('\n')[0] || `Room check ${formatMinutes(c.sweepMinutesBefore)} before checkout`}>
+        <TextInput
+          value={c.notes ?? ''}
+          onChangeText={(notes) => onChange({ notes: notes || undefined })}
+          placeholder="Address, host's number, door code"
+          placeholderTextColor={colors.muted}
+          style={styles.stayNotes}
+          accessibilityLabel="Address and notes"
+          multiline
+        />
+        <MinutesStepper
+          label="Check the room"
+          hint="Before checkout"
+          value={c.sweepMinutesBefore}
+          onChange={(sweepMinutesBefore) => onChange({ sweepMinutesBefore })}
+          min={15}
+          max={180}
+        />
+        {!unsetZone ? (
+          <ZoneRow label="Time zone" hint="Where this place is" value={zone} onChange={(timeZone) => onChange({ timeZone, timeZoneConfirmed: true })} />
+        ) : null}
+      </FoldedRows>
+    </>
+  );
+}
+
+function PlaceCard({ onRemove, ...fields }: Parameters<typeof PlaceFields>[0] & { onRemove: () => void }) {
+  return (
+    <Section>
+      <PlaceFields {...fields} />
+      <Text style={styles.removeStop} onPress={onRemove} accessibilityRole="button">
+        Remove this place
+      </Text>
+    </Section>
+  );
+}
+
+/**
+ * The next place on the trip, and how you get there. Across town needs
+ * nothing more; a flight or train is planned from the place you leave.
+ */
+function StopCard({
+  stop,
+  where,
+  blanks,
+  abroad,
+  unsetZones,
+  filled,
+  leftBefore,
+  onChoose,
+  onFly,
+  onChange,
+  onAddStay,
   onRemove,
 }: {
   stop: Stop;
-  index: number;
   /** "Jaipur", or the hotel's name. */
   where: string;
+  blanks: Blanks;
   abroad: boolean;
+  unsetZones: boolean;
+  /** The stop with its time zones worked out. */
+  filled?: Stop;
+  /** The day the place before is left. */
+  leftBefore?: string;
+  onChoose: (key: string, part?: DatePart) => void;
+  onFly: () => void;
   onChange: (patch: Partial<Stop>) => void;
+  onAddStay: () => void;
   onRemove: () => void;
 }) {
   const f = stop.flight;
+  const flightKey = `${stop.id}:flight`;
   const setF = (patch: Partial<FlightLeg>) => f && onChange({ flight: { ...f, ...patch } });
   const c = stop.checkout;
-  const setC = (patch: Partial<HotelCheckout>) => c && onChange({ checkout: { ...c, ...patch } });
-  // Where the hotel is: where the flight lands, when known.
-  const landZone = (f?.destination && AIRPORTS[f.destination]?.timeZone) || f?.timeZone || deviceZone();
-  const startFlight = () =>
-    onChange({ flight: defaultFlight(`${(c?.checkout ?? localDaysFromNow(9, 10)).slice(0, 10)}T10:00`, c?.timeZone ?? deviceZone(), abroad) });
-  const startCheckout = () =>
-    onChange({
-      checkout: {
-        checkout: `${(f?.lands ?? f?.departure ?? localDaysFromNow(11, 11)).slice(0, 10)}T11:00`,
-        timeZone: landZone,
-        timeZoneConfirmed: !!f?.destination,
-        sweepMinutesBefore: DEFAULTS.sweepMinutesBefore,
-      },
-    });
+  const day = f && isSet(blanks, flightKey) ? (f.lands ?? f.departure).slice(0, 10) : (stop.train?.departure.slice(0, 10) ?? leftBefore);
+  const ways = [
+    { key: 'road', label: 'Taxi or drive', on: !f && !stop.train, pick: () => onChange({ flight: undefined, train: undefined }) },
+    { key: 'fly', label: 'Fly', on: !!f, pick: onFly },
+    { key: 'train', label: 'Train', on: !!stop.train, pick: () => onChange({ flight: undefined, train: defaultTrain(`${leftBefore ?? localDaysFromNow(9, 10).slice(0, 10)}T10:00`) }) },
+  ];
   return (
-    <Section title={where === `Stop ${index + 2}` ? where : `Stop ${index + 2}: ${where}`}>
-      <SwitchRow
-        label="Flying there"
-        hint="Off for a train or a drive"
-        value={!!f}
-        onChange={(on) => (on ? startFlight() : onChange({ flight: undefined }))}
-      />
+    <Section title={/^Stop \d+$/.test(where) ? 'Then' : `Then: ${where}`}>
+      <Text style={styles.wayLabel}>How are you getting there?</Text>
+      <View style={styles.ways}>
+        {ways.map((w) => (
+          <Pressable
+            key={w.key}
+            onPress={() => !w.on && w.pick()}
+            style={[styles.person, w.on && styles.personOn]}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: w.on }}
+          >
+            <Text style={[styles.personText, w.on && styles.personTextOn]}>{w.label}</Text>
+          </Pressable>
+        ))}
+      </View>
       {f ? (
         <>
           <DateTimeRow
             label="Departs"
             hint={f.airport ? `${f.airport}, ${zoneLabel(f.timeZone)} time` : undefined}
             value={f.departure}
-            onChange={(departure) => setF({ departure })}
+            blank={blanks[flightKey]}
+            onChange={(departure, part) => {
+              onChoose(flightKey, part);
+              setF({ departure });
+            }}
           />
-          <FlightNumberRow key={`stop-${stop.id}`} leg={f} onChange={setF} onFound={(d) => onChange({ flight: { ...withLookup(f, d), timeZoneConfirmed: true } })} />
+          <FlightNumberRow
+            key={`stop-${stop.id}`}
+            leg={f}
+            noDate={!!blanks[flightKey]?.date}
+            onChange={setF}
+            onFound={(d) => {
+              onChoose(flightKey);
+              onChange({ flight: { ...withLookup(f, d), timeZoneConfirmed: true } });
+            }}
+          />
           <Connections leg={f} onChange={(connections) => setF({ connections })} />
-          <ZoneRow
-            label="Flying from"
-            title="Flying from"
-            value={f.timeZone}
-            unset={abroad && !f.timeZoneConfirmed}
-            onChange={(timeZone) => setF({ timeZone, timeZoneConfirmed: true })}
-          />
+          {unsetZones && !filled?.flight?.timeZoneConfirmed ? (
+            <ZoneRow label="Flying from" title="Flying from" value={f.timeZone} unset onChange={(timeZone) => setF({ timeZone, timeZoneConfirmed: true })} />
+          ) : null}
           <FoldedRows label="Timings" summary={timingSummary(f)}>
             <MinutesStepper label="Hotel to airport" value={f.travelMinutes} onChange={(travelMinutes) => setF({ travelMinutes })} min={15} />
             <MinutesStepper
@@ -1014,47 +1294,27 @@ function StopSection({
               min={30}
             />
           </FoldedRows>
-          <Landing leg={f} place="hotel" onChange={setF} />
+          {isSet(blanks, flightKey) ? <Landing leg={f} place="hotel" onChange={setF} /> : null}
         </>
       ) : null}
-      <SwitchRow
-        label="Remind me before checkout"
-        hint="A room sweep for your items"
-        value={!!c}
-        onChange={(on) => (on ? startCheckout() : onChange({ checkout: undefined }))}
-      />
+      {stop.train ? <TrainFields train={stop.train} startDay={stop.train.departure} onChange={(train) => onChange({ train })} /> : null}
       {c ? (
-        <>
-          <DateTimeRow label="Checkout" value={c.checkout} onChange={(checkout) => setC({ checkout })} />
-          <ZoneRow
-            label="Hotel time zone"
-            hint="Where the hotel is"
-            value={c.timeZone}
-            unset={abroad && !c.timeZoneConfirmed}
-            onChange={(timeZone) => setC({ timeZone, timeZoneConfirmed: true })}
-          />
-          <FoldedRows label="Room sweep" summary={`${formatMinutes(c.sweepMinutesBefore)} before checkout`}>
-            <MinutesStepper
-              label="Sweep the room"
-              hint="Before checkout"
-              value={c.sweepMinutesBefore}
-              onChange={(sweepMinutesBefore) => setC({ sweepMinutesBefore })}
-              min={15}
-              max={180}
-            />
-          </FoldedRows>
-          <StayDetails c={c} startDay={(f?.lands ?? f?.departure ?? stop.train?.departure ?? c.checkout).slice(0, 10)} onChange={setC} />
-        </>
-      ) : null}
-      {!f ? (
-        <TrainFields
-          train={stop.train}
-          startDay={`${(c?.checkout ?? localDaysFromNow(9, 10)).slice(0, 10)}T10:00`}
-          onChange={(train) => onChange({ train })}
+        <PlaceFields
+          c={c}
+          blank={blanks[`${stop.id}:checkout`]}
+          unsetZone={abroad && unsetZones && !!filled?.checkout && !filled.checkout.timeZoneConfirmed}
+          zone={filled?.checkout?.timeZone ?? c.timeZone}
+          startDay={day}
+          onChange={(patch) => onChange({ checkout: { ...c, ...patch } })}
+          onChoose={(part) => onChoose(`${stop.id}:checkout`, part)}
         />
-      ) : null}
+      ) : (
+        <Text style={styles.addLanding} onPress={onAddStay} accessibilityRole="button">
+          + Add where you’re staying there
+        </Text>
+      )}
       <Text style={styles.removeStop} onPress={onRemove} accessibilityRole="button">
-        Remove this stop
+        Remove this place
       </Text>
     </Section>
   );
@@ -1095,7 +1355,7 @@ function WhereTo(props: { landing?: string; picked: string[]; onAdd: () => void;
  * The flight number, and a button that fills in the rest (airports, times,
  * terminal) for the day set above, so a trip works without a ticket.
  */
-function FlightNumberRow({ leg, onChange, onFound }: { leg: FlightLeg; onChange: (patch: Partial<FlightLeg>) => void; onFound: (d: FlightDetails) => void }) {
+function FlightNumberRow({ leg, noDate, onChange, onFound }: { leg: FlightLeg; /** No day to look it up on yet. */ noDate: boolean; onChange: (patch: Partial<FlightLeg>) => void; onFound: (d: FlightDetails) => void }) {
   const [text, setText] = useState(leg.flightNumber ?? '');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -1116,6 +1376,10 @@ function FlightNumberRow({ leg, onChange, onFound }: { leg: FlightLeg; onChange:
   const fill = async () => {
     if (!valid || busy) return;
     keep();
+    if (noDate) {
+      setNote('Choose the date above, then tap Fill in for the airports and times.');
+      return;
+    }
     setBusy(true);
     setNote(null);
     const mine = ++asked.current;
@@ -1138,7 +1402,7 @@ function FlightNumberRow({ leg, onChange, onFound }: { leg: FlightLeg; onChange:
           onChangeText={setText}
           onBlur={keep}
           onSubmitEditing={fill}
-          placeholder="6E2008"
+          placeholder={deviceZone() === 'Asia/Kolkata' ? '6E2008' : 'BA138'}
           placeholderTextColor={colors.muted}
           autoCapitalize="characters"
           autoCorrect={false}
@@ -1195,7 +1459,11 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   addStop: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.s, marginTop: space.s },
-  addStopHint: { fontSize: 13, color: colors.muted, marginBottom: space.l },
+  wayLabel: { fontSize: 15, color: colors.muted, paddingHorizontal: space.l, paddingTop: space.m },
+  ways: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s, paddingHorizontal: space.l, paddingVertical: space.m },
+  addPerson: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.s, minHeight: 52 },
+  addPersonInput: { flex: 1, fontSize: 16, color: colors.text, paddingVertical: 8 },
+  todo: { fontSize: 15, color: colors.warn, textAlign: 'center', marginBottom: space.s },
   removeStop: { fontSize: 15, color: colors.danger, fontWeight: '600', paddingHorizontal: space.l, paddingVertical: space.m },
   stayNotes: { fontSize: 15, color: colors.text, paddingHorizontal: space.l, paddingVertical: space.m, minHeight: 44 },
   addLanding: { fontSize: 15, color: colors.accent, fontWeight: "600", paddingHorizontal: space.l, paddingVertical: space.m },
@@ -1226,7 +1494,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     gap: space.xs,
   },
-  fillLink: { fontSize: 16, color: colors.accent, fontWeight: '600' },
   fillHint: { fontSize: 14, color: colors.muted, lineHeight: 20 },
   textLink: { fontSize: 14, color: colors.accent, fontWeight: '600', marginTop: space.xs },
   rawText: { fontSize: 12, color: colors.muted, fontFamily: 'monospace', marginTop: space.xs },
@@ -1234,38 +1501,6 @@ const styles = StyleSheet.create({
   warn: { color: colors.warn, marginBottom: space.s },
   delete: { color: colors.danger, textAlign: 'center', fontSize: 16, marginTop: space.xl, padding: space.s },
 });
-
-/**
- * When you can check in, and what you'll want on arrival: the address, the
- * host's number, the door code. Both optional; an Airbnb usually needs them.
- */
-function StayDetails({ c, startDay, onChange }: { c: HotelCheckout; startDay: string; onChange: (patch: Partial<HotelCheckout>) => void }) {
-  return (
-    <>
-      {c.checkIn ? (
-        <>
-          <DateTimeRow label="Check-in from" hint="Hotel time" value={c.checkIn} onChange={(checkIn) => onChange({ checkIn })} />
-          <Text style={styles.addLanding} onPress={() => onChange({ checkIn: undefined })} accessibilityRole="button">
-            Remove check-in time
-          </Text>
-        </>
-      ) : (
-        <Text style={styles.addLanding} onPress={() => onChange({ checkIn: `${startDay}T14:00` })} accessibilityRole="button">
-          + Check-in time, so arriving early is planned for
-        </Text>
-      )}
-      <TextInput
-        value={c.notes ?? ''}
-        onChangeText={(notes) => onChange({ notes: notes || undefined })}
-        placeholder="Notes: address, host's number, door code"
-        placeholderTextColor={colors.muted}
-        style={styles.stayNotes}
-        accessibilityLabel="Stay notes"
-        multiline
-      />
-    </>
-  );
-}
 
 /**
  * When the journey lands, and how long from that airport to the hotel or
