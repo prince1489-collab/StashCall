@@ -63,9 +63,8 @@ export default function RootLayout() {
                 <Stack.Screen name="trip/edit" options={{ presentation: 'modal', title: 'Trip' }} />
                 <Stack.Screen name="item/edit" options={{ presentation: 'modal', title: 'Item' }} />
                 <Stack.Screen name="settings" options={{ title: 'Settings' }} />
-                <Stack.Screen name="people" options={{ title: 'People' }} />
+                <Stack.Screen name="family" options={{ title: 'Family' }} />
                 <Stack.Screen name="packing" options={{ title: 'Who packs what' }} />
-                <Stack.Screen name="household" options={{ title: 'Family sharing' }} />
                 <Stack.Screen name="backup" options={{ title: 'Backup and new phone' }} />
                 <Stack.Screen name="inbox" options={{ title: 'Booking emails' }} />
                 <Stack.Screen name="driver-message" options={{ title: 'Driver message' }} />

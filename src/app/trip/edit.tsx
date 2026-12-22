@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, Text
 
 import { DEFAULTS, withChildrenTime } from '../../domain/defaults';
 import { BLANK, chosen, fillZones, isSet, missing, type Blank, type Blanks } from '../../domain/tripDraft';
+import { lastDrive } from '../../domain/afterTrip';
 import { savedItems } from '../../domain/household';
 import { addPerson, setPersonFlights, travellers, tripFor } from '../../domain/people';
 import { addTickets } from '../../domain/tickets';
@@ -201,6 +202,12 @@ export default function EditTrip() {
     setReturnFlight((f) => withChildrenTime(f, true)!);
     setStops((all) => (all.some((x) => x.flight) ? all.map((x) => (x.flight ? { ...x, flight: withChildrenTime(x.flight, true) } : x)) : all));
   }, [kidsGoing, readNote]);
+  // The drive to an airport they've left from before starts from last time's, not a guess.
+  const fromAirport = flight.airport;
+  useEffect(() => {
+    const last = existing ? undefined : lastDrive(data.trips, fromAirport);
+    if (last) setFlight((f) => (f.travelMinutes === DEFAULTS.travelMinutes ? { ...f, travelMinutes: last } : f));
+  }, [fromAirport]); // eslint-disable-line react-hooks/exhaustive-deps
   // Google's text reader downloads on first use: start that while the person looks at the form.
   useEffect(() => {
     if (!existing) void warmReader();

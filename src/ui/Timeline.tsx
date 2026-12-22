@@ -25,6 +25,7 @@ export function Timeline({
   actionFor,
   doneFor,
   onToggle,
+  cityOf,
 }: {
   steps: TimelineStep[];
   now?: Date;
@@ -36,6 +37,8 @@ export function Timeline({
   doneFor?: (step: TimelineStep) => string | undefined;
   /** Ticks or unticks a step. */
   onToggle?: (step: TimelineStep) => void;
+  /** The trip's own city in a time zone, so India reads "Mumbai", not "Kolkata". */
+  cityOf?: (timeZone: string) => string | undefined;
 }) {
   const [openStep, setOpenStep] = useState<string | null>(null);
   const [showPast, setShowPast] = useState(false);
@@ -62,72 +65,80 @@ export function Timeline({
           {showPast ? 'Hide earlier days' : `Earlier days (${over.length}) ›`}
         </Text>
       ) : null}
-      {shown.map((d) => (
-        <View key={d.day}>
-          <Text style={styles.day}>{d.label}</Text>
-          <View style={styles.card}>
-            {d.steps.map((s, i) => {
-              const id = `${s.kind}-${s.stop ?? (s.home ? 'home' : '')}-${s.at.getTime()}`;
-              const past = s.at.getTime() < t;
-              const isNext = s === nextStep;
-              const key = KEY_STEPS.includes(s.kind);
-              const items = itemsFor?.(s) ?? [];
-              const done = doneFor?.(s);
-              const action = actionFor?.(s);
-              const open = openStep === id;
-              return (
-                <View key={id} style={[styles.row, i > 0 && styles.divider]}>
-                  <View style={[styles.main, past && !done && styles.past]}>
-                    <View style={styles.timeCol}>
-                      <Text style={[styles.time, isNext && styles.timeNext]}>{s.localTime}</Text>
-                      {isNext ? <Text style={styles.nextTag}>Next</Text> : null}
-                    </View>
-                    <View style={styles.body}>
-                      <Text style={[styles.title, key && styles.titleKey, done && styles.titleDone]}>{s.title}</Text>
-                      {s.detail ? <Text style={styles.meta}>{s.detail}</Text> : null}
-                      {zones.size > 1 ? <Text style={styles.meta}>{zoneLabel(s.timeZone)} time</Text> : null}
-                      {done ? <Text style={styles.doneBy}>{done}</Text> : null}
-                      {items.length > 0 ? (
-                        <Text
-                          style={styles.link}
-                          onPress={() => setOpenStep(open ? null : id)}
-                          accessibilityRole="button"
-                          accessibilityState={{ expanded: open }}
+      {shown.map((d, n) => {
+        const before = n > 0 ? shown[n - 1].steps[shown[n - 1].steps.length - 1] : undefined;
+        return (
+          <View key={d.day}>
+            <Text style={styles.day}>{d.label}</Text>
+            <View style={styles.card}>
+              {d.steps.map((s, i) => {
+                const id = `${s.kind}-${s.stop ?? (s.home ? 'home' : '')}-${s.at.getTime()}`;
+                const past = s.at.getTime() < t;
+                const isNext = s === nextStep;
+                const key = KEY_STEPS.includes(s.kind);
+                const items = itemsFor?.(s) ?? [];
+                const done = doneFor?.(s);
+                const action = actionFor?.(s);
+                const open = openStep === id;
+                // Said once, where the clocks change, not on every row.
+                const zone = zones.size > 1 && s.timeZone !== (i > 0 ? d.steps[i - 1] : before)?.timeZone ? (cityOf?.(s.timeZone) ?? zoneLabel(s.timeZone)) : undefined;
+                return (
+                  <View key={id}>
+                    {zone ? <Text style={[styles.zone, i > 0 && styles.divider]}>Times in {zone}</Text> : null}
+                    <View style={[styles.row, i > 0 && !zone && styles.divider]}>
+                      <View style={[styles.main, past && !done && styles.past]}>
+                        <View style={styles.timeCol}>
+                          <Text style={[styles.time, isNext && styles.timeNext]}>{s.localTime}</Text>
+                          {isNext ? <Text style={styles.nextTag}>Next</Text> : null}
+                        </View>
+                        <View style={styles.body}>
+                          <Text style={[styles.title, key && styles.titleKey, done && styles.titleDone]}>{s.title}</Text>
+                          {s.detail ? <Text style={styles.meta}>{s.detail}</Text> : null}
+                          {done ? <Text style={styles.doneBy}>{done}</Text> : null}
+                          {items.length > 0 ? (
+                            <Text
+                              style={styles.link}
+                              onPress={() => setOpenStep(open ? null : id)}
+                              accessibilityRole="button"
+                              accessibilityState={{ expanded: open }}
+                            >
+                              {open ? items.join(' · ') : `${itemCountLabel(s, items.length)} ›`}
+                            </Text>
+                          ) : null}
+                          {action ? (
+                            <Text style={styles.link} onPress={() => (action.url.startsWith('/') ? router.push(action.url as Href) : Linking.openURL(action.url).catch(() => {}))}
+                              accessibilityRole="link">
+                              {action.label} ›
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      {onToggle ? (
+                        <Pressable
+                          onPress={() => onToggle(s)}
+                          hitSlop={12}
+                          style={[styles.tick, done && styles.tickOn]}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: !!done }}
+                          accessibilityLabel={`${s.title}: ${done ? 'done' : 'not done'}`}
                         >
-                          {open ? items.join(' · ') : `${itemCountLabel(s, items.length)} ›`}
-                        </Text>
-                      ) : null}
-                      {action ? (
-                        <Text style={styles.link} onPress={() => (action.url.startsWith('/') ? router.push(action.url as Href) : Linking.openURL(action.url).catch(() => {}))}
-                          accessibilityRole="link">
-                          {action.label} ›
-                        </Text>
+                          {done ? <Text style={styles.tickMark}>✓</Text> : null}
+                        </Pressable>
                       ) : null}
                     </View>
                   </View>
-                  {onToggle ? (
-                    <Pressable
-                      onPress={() => onToggle(s)}
-                      hitSlop={12}
-                      style={[styles.tick, done && styles.tickOn]}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: !!done }}
-                      accessibilityLabel={`${s.title}: ${done ? 'done' : 'not done'}`}
-                    >
-                      {done ? <Text style={styles.tickMark}>✓</Text> : null}
-                    </Pressable>
-                  ) : null}
-                </View>
-              );
-            })}
+                );
+              })}
+            </View>
           </View>
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  zone: { fontSize: 13, color: colors.muted, fontWeight: '600', paddingTop: space.m },
   fold: { fontSize: 15, color: colors.accent, fontWeight: '600', paddingVertical: space.s },
   day: { fontSize: 14, fontFamily: fonts.bold, color: colors.text, marginTop: space.l, marginBottom: space.s },
   card: {

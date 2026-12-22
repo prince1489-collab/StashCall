@@ -1,6 +1,7 @@
 import { buildTimeline } from '../domain/timeline';
 import { reminderItems } from '../domain/tripItems';
 import { checkIns } from '../domain/checkin';
+import { nextUp } from '../domain/nextUp';
 import { travellers, tripFor } from '../domain/people';
 import { stepDone, stepFlight } from '../domain/stepsDone';
 import { livePlan } from '../domain/live';
@@ -25,7 +26,7 @@ export interface PlannedReminder {
   at: Date;
   title: string;
   body: string;
-  kind: StepKind | PrepKind | 'checkin' | 'entryForm' | 'followLeave';
+  kind: StepKind | PrepKind | 'checkin' | 'entryForm' | 'followLeave' | 'summary';
   /**
    * Time-critical reminders (wake up, leave, next flight) ring like an alarm.
    * The rest arrive as an ordinary notification, so the phone isn't ringing all day.
@@ -281,11 +282,15 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       };
     case 'moveOn':
       return { title: step.title.replace(/^Travel to/, 'Time to go to'), body: step.detail ? `${step.detail}.` : 'Time to move to your next stay.' };
-    case 'stopPack':
+    case 'stopPack': {
+      // Moving across town: tomorrow's plan in one line.
+      const move = find('moveOn');
+      const tomorrow = move ? ` Tomorrow: check out by ${move.localTime}${find('stayIn') ? `, check in from ${find('stayIn')!.localTime}` : ''}.` : '';
       return {
         title: step.title,
-        body: list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.',
+        body: `${list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.'}${tomorrow}`,
       };
+    }
     case 'stopWake': {
       const leave = find('stopLeave');
       const to = step.train ? 'the station' : 'the airport';
@@ -424,6 +429,42 @@ function directions(trip: Trip, stopId: string | undefined): { url?: string } {
   return url ? { url } : {};
 }
 
+/** Days before setting off that the summary comes, and the time of day. */
+const SUMMARY_DAYS = 3;
+const SUMMARY_TIME = '18:00';
+
+/**
+ * Three days before setting off: when you leave, and what's still open,
+ * while there's time to do something about it. Worked out again whenever
+ * something changes, so it says how things stand.
+ */
+export function planSummary(plan: Trip, trip: Trip, data: AppData, now: Date): PlannedReminder[] {
+  const leave = buildTimeline(plan).find((s) => s.kind === 'leave');
+  if (!leave) return [];
+  const local = instantToZoned(leave.at, leave.timeZone);
+  let day = local.slice(0, 10);
+  for (let i = 0; i < SUMMARY_DAYS; i++) day = prevDay(day);
+  const at = zonedToInstant(`${day}T${SUMMARY_TIME}`, leave.timeZone);
+  if (at.getTime() <= now.getTime()) return [];
+  // As it will be then: pins and the rest that only show near the day don't count as open.
+  const open = nextUp(plan, trip, data, { alarmsOk: true, backedUp: true, soon: false }, now).filter((t) => ['visa', 'passport', 'passports', 'items', 'insurance'].includes(t.key));
+  const when = leave.at.toLocaleDateString('en-GB', { weekday: 'long', timeZone: leave.timeZone });
+  return [
+    {
+      id: `${trip.id}:summary`,
+      at,
+      title: `${trip.name}: ${SUMMARY_DAYS} days to go`,
+      body: `Leave home at ${leave.localTime} on ${when}. ${
+        open.length > 0 ? `Still to do: ${open.map((t) => t.title).join('; ')}.` : 'Everything is sorted. Pack the evening before.'
+      }`,
+      kind: 'summary',
+      critical: false,
+      tripId: trip.id,
+      hasItems: false,
+    },
+  ];
+}
+
 /** The moments that ring like an alarm: missing them means missing the flight. */
 const CRITICAL: StepKind[] = ['wake', 'leave', 'returnWake', 'returnLeave', 'stopWake', 'stopLeave', 'connection', 'returnConnection', 'stopConnection'];
 
@@ -508,6 +549,7 @@ export function planAllReminders(data: AppData, now: Date): PlannedReminder[] {
     const original = data.trips.find((x) => x.id === t.id);
     const fellows = original ? fellowsByFlight(original, data.owners, data.meId) : undefined;
     return [
+      ...planSummary(t, original ?? t, data, now),
       ...planPrepReminders(t, data, now),
       ...planEntryFormReminders(t, data, now),
       ...planCheckInReminders(t, now, data.meId, fellows),

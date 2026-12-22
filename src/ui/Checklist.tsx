@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Item, Owner } from '../domain/types';
+import { progressWords } from '../domain/checklist';
 import { ItemThumb } from './ItemRow';
 import { colors, fonts, space } from './theme';
 
@@ -9,17 +10,16 @@ export function Checklist(props: {
   title: string;
   items: Item[];
   owners: Owner[];
+  meId?: string;
   done: string[];
   onToggle: (itemId: string) => void;
 }) {
   const { items, done } = props;
-  const count = items.filter((i) => done.includes(i.id)).length;
-  const all = items.length > 0 && count === items.length;
   return (
     <View style={styles.card}>
       <Text style={styles.label}>Now</Text>
       <Text style={styles.title}>{props.title}</Text>
-      <Text style={styles.progress}>{all ? 'All done. Have a good trip.' : `${count} of ${items.length} checked`}</Text>
+      <Text style={styles.progress}>{progressWords(items, done, props.owners, props.meId)}</Text>
       {items.map((item) => {
         const on = done.includes(item.id);
         const owner = props.owners.find((o) => o.id === item.ownerId);
@@ -36,8 +36,8 @@ export function Checklist(props: {
             <ItemThumb item={item} size={36} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.name, on && styles.nameDone]}>{item.name}</Text>
-              {owner || item.note ? (
-                <Text style={styles.meta}>{[owner?.name, item.note].filter(Boolean).join(' · ')}</Text>
+              {owner || item.note || item.nearlyLeft ? (
+                <Text style={styles.meta}>{[item.nearlyLeft && 'Nearly left behind last time', owner?.name, item.note].filter(Boolean).join(' · ')}</Text>
               ) : null}
             </View>
           </Pressable>

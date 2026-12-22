@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { addPresets, savedItems, setOnCurrentTrip } from '../../domain/household';
@@ -15,6 +15,11 @@ export default function Items() {
   const { data, ready, currentTrip, update } = useAppData();
   const [picked, setPicked] = useState<string[]>([]);
   const [showPresets, setShowPresets] = useState(false);
+  // Sent here to add things: the list of common items opens straight away.
+  const { add } = useLocalSearchParams<{ add?: string }>();
+  useEffect(() => {
+    if (add) setShowPresets(true);
+  }, [add]);
   if (!ready) return null;
 
   const savedPresets = new Set(data.items.map((i) => i.presetId));
@@ -102,7 +107,7 @@ export default function Items() {
           </Text>
           {/* Once there are people, they live in Settings; each item already says whose it is. */}
           {data.owners.length === 0 ? (
-            <Text style={styles.addLink} onPress={() => router.push('/people')} accessibilityRole="button">
+            <Text style={styles.addLink} onPress={() => router.push('/family')} accessibilityRole="button">
               Travelling with others? Add people
             </Text>
           ) : null}

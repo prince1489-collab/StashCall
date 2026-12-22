@@ -1,3 +1,4 @@
+import { COUNTRIES } from './countries';
 import { buildTimeline } from './timeline';
 import type { Trip } from './types';
 
@@ -90,6 +91,9 @@ export function autoTripName(flight: Trip['flight'], cityOf: (code: string) => s
 export function isAutoName(name: string, flight: Trip['flight'], cityOf: (code: string) => string | undefined): boolean {
   const n = name.trim();
   if (!n || n === 'My trip') return true;
+  // "India in January", from the country picked before there was a flight.
+  const country = n.match(/^(.+) in ([A-Z][a-z]+)$/);
+  if (country && MONTH_LONG.includes(country[2]) && Object.values(COUNTRIES).includes(country[1])) return true;
   if (!flight) return false;
   const month = MONTH_LONG[Number(flight.departure.slice(5, 7)) - 1];
   if (n === `Trip in ${month}` || (flight.flightNumber && n === `Flight ${flight.flightNumber}`)) return true;

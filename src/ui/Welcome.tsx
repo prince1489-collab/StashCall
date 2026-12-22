@@ -16,7 +16,7 @@ const EXAMPLE = [
 
 const invited = () =>
   Alert.alert('What were you sent?', 'If it was a link, tapping it opens the right page with the code filled in.', [
-    { text: 'Join their family trip', onPress: () => router.push('/household') },
+    { text: 'Join their family trip', onPress: () => router.push('/family') },
     { text: 'Follow their trip', onPress: () => router.push('/follow') },
     { text: 'Cancel', style: 'cancel' },
   ]);

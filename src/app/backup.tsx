@@ -213,7 +213,7 @@ export default function Backup() {
 }
 
 const WHAT_IS_KEPT =
-  'Backed up: trips, items and ticks, people and passport dates, and ticket pictures. Kept only on this phone: item and document photos, boarding passes, your home pin, check-in details and driver messages. Family sharing uses the same backup.';
+  'Backed up: trips, items and ticks, people, and ticket pictures. Your own passport date stays on this phone and isn’t backed up, so add it again on a new one. Also only on this phone: item and document photos, boarding passes, your home pin, check-in details and driver messages. Family sharing uses the same backup.';
 
 const STATUS: Partial<Record<string, string>> = {
   syncing: 'Backing up…',

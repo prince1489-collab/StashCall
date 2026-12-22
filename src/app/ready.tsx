@@ -61,7 +61,7 @@ export default function Ready() {
           <Text style={styles.text}>
             Invite {list(waiting.map((p) => p.name))} and each phone reminds its owner about what they’re carrying.
           </Text>
-          <Text style={styles.link} onPress={() => router.push('/household')} accessibilityRole="button">
+          <Text style={styles.link} onPress={() => router.push('/family')} accessibilityRole="button">
             Send an invite
           </Text>
         </View>

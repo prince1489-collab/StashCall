@@ -61,14 +61,14 @@ export default function Settings() {
             <Nav
               label="Your passport"
               value={me.passportCountry && me.passportExpires ? undefined : 'Only you see it'}
-              onPress={() => router.push({ pathname: '/people', params: { open: me.id } })}
+              onPress={() => router.push({ pathname: '/family', params: { open: me.id } })}
             >
               {me.passportCountry && me.passportExpires ? `${passportName(me.passportCountry)} · ${shortDate(me.passportExpires)}` : undefined}
             </Nav>
-            <Nav label="People" value={data.owners.map((p) => (p.id === me.id ? 'You' : p.name)).join(', ')} onPress={() => router.push('/people')} />
+            <Nav label="Family" value={data.owners.map((p) => (p.id === me.id ? 'You' : p.name)).join(', ')} onPress={() => router.push('/family')} />
           </>
         ) : data.owners.length > 0 ? (
-          <Nav label="People and passports" value={data.owners.map((p) => p.name).join(', ')} onPress={() => router.push('/people')} />
+          <Nav label="Family" value={data.owners.map((p) => p.name).join(', ')} onPress={() => router.push('/family')} />
         ) : (
           <>
             <Nav label="Your passport" value={data.passportCountry ? undefined : 'Which country issued it'} onPress={() => setPickingPassport(true)}>
@@ -89,7 +89,7 @@ export default function Settings() {
                 onChange={(v) => update((d) => ({ ...d, oci: v || undefined }))}
               />
             ) : null}
-            <Nav label="Travelling with others?" value="Add people, each with their own passport" onPress={() => router.push('/people')} />
+            <Nav label="Travelling with others?" value="Add your family, and share trips with them" onPress={() => router.push('/family')} />
             <CountryPicker
               visible={pickingPassport}
               title="Your passport"
@@ -153,7 +153,7 @@ export default function Settings() {
       <Text style={styles.heading}>Reminders</Text>
       <ReminderStatus />
 
-      <Section title="Sharing and backup">
+      <Section title="Backup and bookings">
         {SHARING_SET_UP ? (
           <Nav
             label="Backup and new phone"
@@ -161,7 +161,6 @@ export default function Settings() {
             onPress={() => router.push('/backup')}
           />
         ) : null}
-        <Nav label="Family sharing" value="Share trips with the people you travel with" onPress={() => router.push('/household')} />
         <Nav
           label="Booking emails"
           value={inbox.emails.length > 0 ? `${inbox.emails.length} to check` : 'Forward airline and hotel emails'}

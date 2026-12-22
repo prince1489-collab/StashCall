@@ -4,6 +4,7 @@ import { DEFAULTS } from './defaults';
 import { savedItems } from './household';
 import { isGoing, packers, passportIsTheirs, travellers } from './people';
 import { pinPrompts } from './pinPrompts';
+import { presetsFor } from './presets';
 import { isInternational, prepTasks } from './prep';
 import { addMinutes, zonedToInstant } from './time';
 import { tripSpan } from './trips';
@@ -15,7 +16,7 @@ import { visaRows } from './visas';
  * coming trip, most important first. It replaces the setup card, the pin
  * prompts and the "Before you go" card, which used to compete.
  */
-export type NextUpKey = 'alarms' | 'visa' | 'passport' | 'passports' | 'items' | 'children' | 'split' | 'insurance' | 'home' | 'backup' | `stay:${string}`;
+export type NextUpKey = 'alarms' | 'visa' | 'passport' | 'passports' | 'items' | 'kidsItems' | 'children' | 'split' | 'insurance' | 'home' | 'backup' | `stay:${string}`;
 
 export interface NextUp {
   key: NextUpKey;
@@ -104,9 +105,13 @@ export function nextUp(
       out.push({ key: 'passport', title: 'Check passport dates', why: 'You can be turned away with under 6 months left', dismiss: `passport:${trip.id}` });
 
     if (savedItems(data.items).length === 0) out.push({ key: 'items', title: 'Pick what you tend to forget', why: 'Your reminders name them' });
+    const childGoing = going.some((p) => p.child);
+    const kids = new Set(presetsFor(true).filter((p) => p.kids).map((p) => p.id));
+    if (childGoing && savedItems(data.items).length > 0 && !data.items.some((i) => i.presetId && kids.has(i.presetId)) && !dismissed.includes('kidsItems'))
+      out.push({ key: 'kidsItems', title: "Add the children's things", why: 'Nappies, milk, spare clothes, medicine', dismiss: 'kidsItems' });
     // A child added after the trip was planned: the plan still allows an hour.
     const legs = [trip.flight, trip.returnFlight, ...(trip.stops ?? []).map((s) => s.flight)];
-    if (going.some((p) => p.child) && legs.some((f) => f?.getReadyMinutes === DEFAULTS.getReadyMinutes) && !dismissed.includes(`children:${trip.id}`))
+    if (childGoing && legs.some((f) => f?.getReadyMinutes === DEFAULTS.getReadyMinutes) && !dismissed.includes(`children:${trip.id}`))
       out.push({ key: 'children', title: 'Travelling with children?', why: 'Start getting ready 30 minutes earlier', dismiss: `children:${trip.id}` });
     const adults = packers(data.owners).filter((p) => isGoing(trip, p.id));
     const onTrip = data.items.filter((i) => trip.itemIds.includes(i.id));

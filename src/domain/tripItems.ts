@@ -1,3 +1,4 @@
+import { riskyFirst } from './afterTrip';
 import { itemsForMoment } from './items';
 import { itemGoes, remindsHere } from './people';
 import { isDomestic } from './prep';
@@ -25,7 +26,7 @@ export function tripItems(trip: Trip, items: Item[], people: Person[] = []): Ite
 /** The trip's items that a reminder step covers. */
 export function stepItems(trip: Trip, items: Item[], step: TimelineStep, people: Person[] = []): Item[] {
   if (!step.itemMoment) return [];
-  return itemsForMoment(tripItems(trip, items, people), step.itemMoment);
+  return riskyFirst(itemsForMoment(tripItems(trip, items, people), step.itemMoment));
 }
 
 /** Names of the trip's items that a reminder step should mention. */

@@ -106,6 +106,13 @@ export function stopName(stop: Stop, i: number, trip?: Pick<Trip, 'flight' | 'st
   return code ? (AIRPORTS[code]?.city ?? code) : stop.checkout?.hotelName?.trim() || `Stop ${i + 2}`;
 }
 
+/** The trip's own city in a time zone: Mumbai for a trip to Mumbai, though the zone is named after Kolkata. */
+export function zoneCity(trip: Pick<Trip, 'flight' | 'returnFlight' | 'stops' | 'stay'>, timeZone: string): string | undefined {
+  const codes = planJourneys(trip).flatMap(({ leg }) => [leg.airport, leg.destination]);
+  const code = codes.find((c) => c && AIRPORTS[c]?.timeZone === timeZone);
+  return code ? AIRPORTS[code].city : undefined;
+}
+
 /** The step kinds of a flight on to a stop, planned from the hotel you leave. */
 export const STOP_KINDS: StepKind[] = ['stopPack', 'stopWake', 'stopLeaveCheck', 'stopLeave', 'stopAirport', 'stopTakeoff', 'stopConnection'];
 

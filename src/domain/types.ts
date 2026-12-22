@@ -82,6 +82,8 @@ export interface Item {
   note?: string;
   /** Id of the preset this came from, if any. */
   presetId?: string;
+  /** How many trips it nearly got left behind on: those come first in lists and reminders. */
+  nearlyLeft?: number;
   /** Set for a one-off item that belongs to this trip only, not the saved list. */
   tripId?: string;
   createdAt: string;
@@ -224,6 +226,8 @@ export interface Trip {
   ticked: Partial<Record<string, string[]>>;
   /** Where everyone is staying, with its map pin: rides from the airport go here. */
   stay?: Place;
+  /** Over, and "Did anything nearly get left behind?" has been answered. */
+  reviewed?: boolean;
   /** Timeline steps ticked off, keyed by "personId|step" (see domain/stepsDone). */
   stepsDone?: Record<string, StepDone>;
   /** Live status of the trip's flights, keyed by "6E2008@2026-12-06": shared, so every phone sees a delay. */

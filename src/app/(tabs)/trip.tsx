@@ -13,7 +13,7 @@ import { doneLabel, stepDone, stepFlight, toggleStep } from '../../domain/stepsD
 import { buildTimeline } from '../../domain/timeline';
 import { journeyFlights, journeyOver } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
-import { planJourneys, stayAirport, stopName } from '../../domain/stops';
+import { planJourneys, stayAirport, stopName, zoneCity } from '../../domain/stops';
 import { directionsTo } from '../../domain/rides';
 import { formatTripDays, pastTrips, stayDates, tripSpan, upcomingTrips } from '../../domain/trips';
 import { stepItemNames } from '../../domain/tripItems';
@@ -299,6 +299,7 @@ function TripDetail({ trip }: { trip: Trip }) {
       <Timeline
         steps={steps}
         now={now}
+        cityOf={(z) => zoneCity(plan, z)}
         itemsFor={(s) => stepItemNames(plan, data.items, s, data.owners)}
         actionFor={
           isMe
@@ -555,7 +556,7 @@ function SharedWith({ trip }: { trip: Trip }) {
         : 'Shared, waiting for family to join';
   const state = sync.status === 'synced' ? 'up to date' : sync.status === 'syncing' ? 'syncing' : sync.status === 'offline' ? 'offline for now' : '';
   return (
-    <Text style={styles.shared} onPress={() => router.push('/household')} accessibilityRole="button">
+    <Text style={styles.shared} onPress={() => router.push('/family')} accessibilityRole="button">
       {who}
       {state ? ` · ${state}` : ''}
     </Text>

@@ -28,10 +28,12 @@ export function NextUpCard({ tasks, trip }: { tasks: NextUp[]; trip: Trip }) {
       case 'passports': {
         const me = data.owners.find((p) => p.id === data.meId);
         const first = me && !me.passportCountry ? me : data.owners.find((p) => !p.passportCountry && !(p.ownPhone && p.id !== data.meId));
-        return router.push({ pathname: '/people', params: first ? { open: first.id } : {} });
+        return router.push({ pathname: '/family', params: first ? { open: first.id } : {} });
       }
       case 'items':
         return router.navigate('/items');
+      case 'kidsItems':
+        return router.navigate({ pathname: '/items', params: { add: '1' } });
       case 'split':
         viewTrip(trip.id);
         return router.push('/packing');
