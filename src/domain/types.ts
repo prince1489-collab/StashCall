@@ -228,6 +228,8 @@ export interface Trip {
   stay?: Place;
   /** Over, and "Did anything nearly get left behind?" has been answered. */
   reviewed?: boolean;
+  /** The answer was no. */
+  nothingLeft?: boolean;
   /** Timeline steps ticked off, keyed by "personId|step" (see domain/stepsDone). */
   stepsDone?: Record<string, StepDone>;
   /** Live status of the trip's flights, keyed by "6E2008@2026-12-06": shared, so every phone sees a delay. */

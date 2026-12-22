@@ -64,7 +64,7 @@ export default function Family() {
       { text: 'Remove', style: 'destructive', onPress: () => update((d) => removeGroup(d, g.id)) },
     ]);
   const choices = goingChoices(data);
-  const startWith = choices.find((c) => c.id === data.newTripGoing)?.id ?? 'everyone';
+  const startWith = choices.find((c) => c.id === data.newTripGoing)?.id ?? 'last';
 
   const remove = (p: Person) =>
     Alert.alert(`Remove ${p.name}?`, 'Their items stay on your list as shared items.', [
@@ -204,12 +204,12 @@ export default function Family() {
             <>
               <Section title="New trips start with">
                 <View style={styles.chips}>
-                  {choices.map((c) => {
+                  {[{ id: 'last', label: 'Same as last trip' }, ...choices].map((c) => {
                     const on = startWith === c.id;
                     return (
                       <Pressable
                         key={c.id}
-                        onPress={() => update((d) => ({ ...d, newTripGoing: c.id === 'everyone' ? undefined : c.id }))}
+                        onPress={() => update((d) => ({ ...d, newTripGoing: c.id === 'last' ? undefined : c.id }))}
                         style={[styles.chip, on && styles.chipOn]}
                         accessibilityRole="radio"
                         accessibilityState={{ checked: on }}

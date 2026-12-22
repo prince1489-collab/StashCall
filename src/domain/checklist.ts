@@ -1,5 +1,7 @@
 import type { AppData } from '../storage/store';
-import type { Item, Person, TimelineStep } from './types';
+import { tickKey } from './stops';
+import { stepItems } from './tripItems';
+import type { Item, Person, TimelineStep, Trip } from './types';
 
 /** How long after an item reminder its checklist stays on Today at most. */
 const OPEN_FOR_MS = 4 * 60 * 60 * 1000;
@@ -29,7 +31,9 @@ export function openChecklistStep(steps: TimelineStep[], now: Date): TimelineSte
 export function progressWords(items: Item[], done: string[], people: Person[], meId: string | undefined): string {
   const left = items.filter((i) => !done.includes(i.id));
   if (left.length === 0) return 'All done. Have a good trip.';
-  const start = `${left.length} thing${left.length === 1 ? '' : 's'} left`;
+  // The last thing ticked, by name: more of a nod than a count.
+  const last = items.find((i) => i.id === done.filter((id) => items.some((x) => x.id === id)).pop());
+  const start = `${last ? `${last.name} packed. ` : ''}${left.length} thing${left.length === 1 ? '' : 's'} left`;
   const adults = people.filter((p) => !p.child);
   if (adults.length < 2) return start;
   const withWhom = left.map((i) => {
@@ -40,6 +44,23 @@ export function progressWords(items: Item[], done: string[], people: Person[], m
   if (names.length === 1) return names[0] ? `${start}, ${left.length === 1 ? '' : left.length === 2 ? 'both ' : 'all '}with ${names[0]}` : start;
   const parts = names.filter((n): n is string => !!n).map((n) => `${withWhom.filter((w) => w === n).length} with ${n}`);
   return `${start}: ${parts.join(', ')}`;
+}
+
+/** How long after packing starts the others' progress still shows. */
+const PACKING_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * What another person has packed, once packing for a journey has started:
+ * "All packed" or "Still to pack: Toy". Only for things given to them.
+ */
+export function packedWords(trip: Trip, items: Item[], steps: TimelineStep[], people: Person[], personId: string, now: Date): string | undefined {
+  const t = now.getTime();
+  const pack = steps.filter((s) => ['pack', 'stopPack', 'returnPack'].includes(s.kind) && s.at.getTime() <= t && t - s.at.getTime() < PACKING_MS).pop();
+  if (!pack) return undefined;
+  const theirs = stepItems(trip, items, pack, people).filter((i) => (i.packerId ?? i.ownerId) === personId);
+  if (theirs.length === 0) return undefined;
+  const left = theirs.filter((i) => !(trip.ticked[tickKey(pack)] ?? []).includes(i.id));
+  return left.length === 0 ? 'All packed' : `Still to pack: ${left.map((i) => i.name).join(', ')}`;
 }
 
 /** Ticks every given item for one step (by its tickKey), e.g. from a reminder's "Done" button. */

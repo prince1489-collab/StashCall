@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { planAllReminders } from '../../reminders/plan';
 import { EMPTY_DATA } from '../../storage/store';
 import type { AppData } from '../../storage/store';
-import { lastDrive, leftOnTime, saveReview } from '../afterTrip';
-import { progressWords } from '../checklist';
+import { arrivedWell, lastDrive, leftOnTime, saveReview } from '../afterTrip';
+import { packedWords, progressWords } from '../checklist';
+import { newTripGoing } from '../groups';
 import { toggleStep } from '../stepsDone';
 import { zoneCity } from '../stops';
 import { buildTimeline, defaultFlight } from '../timeline';
@@ -54,9 +55,46 @@ describe('after a trip', () => {
     expect(leftOnTime(tick(40), steps, 'k')).toBeUndefined();
   });
 
+  it('remembers when nothing nearly got left', () => {
+    expect(saveReview(data, 't', [], '', () => 'n').trips[0].nothingLeft).toBe(true);
+    expect(saveReview(data, 't', ['a'], '', () => 'n').trips[0].nothingLeft).toBeUndefined();
+  });
+
+  it('says it went well on landing, from their own ticks only', () => {
+    const steps = buildTimeline(trip);
+    const leave = steps.find((s) => s.kind === 'leave')!;
+    const landed = new Date('2027-01-07T06:00:00Z');
+    const left = toggleStep(data, 't', 'k', leave, steps, 'k', leave.at).trips[0];
+    expect(arrivedWell(trip, steps, items, people, 'k', landed)).toBeUndefined();
+    expect(arrivedWell(left, steps, items, people, 'k', landed)).toBe('You left on time.');
+    const all = { ...left, ticked: { leaveCheck: ['a', 'b', 'c'] } };
+    expect(arrivedWell(all, steps, items, people, 'k', landed)).toBe('You left on time, with everything on your list.');
+    // Not before landing.
+    expect(arrivedWell(all, steps, items, people, 'k', new Date('2027-01-06T22:00:00Z'))).toBeUndefined();
+  });
+
+  it('starts the next trip with whoever went on the last one', () => {
+    expect(newTripGoing({ ...data, trips: [{ ...trip, travellerIds: ['p', 'gone'] }] })).toEqual(['p']);
+    expect(newTripGoing(data)).toEqual(['k', 'p']);
+  });
+
   it('starts the drive to a known airport from last time', () => {
     expect(lastDrive([trip], 'LHR')).toBe(75);
     expect(lastDrive([trip], 'LGW')).toBeUndefined();
+  });
+});
+
+describe('the evening before', () => {
+  it('gives tomorrow’s leave time with the packing reminder', () => {
+    const pack = planAllReminders(data, new Date('2026-12-23T09:00:00Z')).find((r) => r.kind === 'pack')!;
+    expect(pack.body).toContain('Leave home tomorrow at 17:25.');
+  });
+
+  it('says today when a flight just after midnight means leaving that same evening', () => {
+    const night: Trip = { ...trip, flight: { ...trip.flight!, departure: '2027-01-07T02:15', lands: '2027-01-07T16:00', bufferMinutes: 180, travelMinutes: 60 } };
+    const pack = planAllReminders({ ...data, trips: [night] }, new Date('2026-12-23T09:00:00Z')).find((r) => r.kind === 'pack')!;
+    expect(pack.at.toISOString().slice(0, 10)).toBe('2027-01-06');
+    expect(pack.body).toContain('Leave home today at 22:15.');
   });
 });
 
@@ -78,11 +116,20 @@ describe('three days before', () => {
 
 describe('words', () => {
   it('says how a list stands and with whom', () => {
-    expect(progressWords(items, ['a'], people, 'k')).toBe('2 things left, both with Priya');
-    expect(progressWords(items, ['a'], people, 'p')).toBe('2 things left, both with you');
-    expect(progressWords(items, ['b', 'c'], people, 'k')).toBe('1 thing left');
+    expect(progressWords(items, ['a'], people, 'k')).toBe('Charger packed. 2 things left, both with Priya');
+    expect(progressWords(items, ['a'], people, 'p')).toBe('Charger packed. 2 things left, both with you');
+    expect(progressWords(items, ['b', 'c'], people, 'k')).toBe('Toy packed. 1 thing left');
     expect(progressWords(items, [], people, 'k')).toBe('3 things left: 2 with Priya');
     expect(progressWords(items, ['a', 'b', 'c'], people, 'k')).toBe('All done. Have a good trip.');
+  });
+
+  it("says what someone else has still to pack, from the evening before", () => {
+    const steps = buildTimeline(trip);
+    const evening = new Date('2027-01-05T21:00:00Z');
+    expect(packedWords(trip, items, steps, people, 'p', new Date('2027-01-05T12:00:00Z'))).toBeUndefined();
+    expect(packedWords({ ...trip, ticked: { pack: ['b'] } }, items, steps, people, 'p', evening)).toBe('Still to pack: Toy');
+    expect(packedWords({ ...trip, ticked: { pack: ['b', 'c'] } }, items, steps, people, 'p', evening)).toBe('All packed');
+    expect(packedWords(trip, items, steps, people, 'k', evening)).toBeUndefined();
   });
 
   it('names India by the city they are in, and dates a stay', () => {

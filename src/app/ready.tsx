@@ -3,13 +3,17 @@ import { useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { savedItems } from '../domain/household';
+import { nextUp } from '../domain/nextUp';
 import { packers, travellers, tripFor } from '../domain/people';
 import { reveal } from '../domain/reveal';
 import { buildTimeline } from '../domain/timeline';
 import { useAppData } from '../state/AppData';
 import { AlarmCheck, useAlarmChecks } from '../ui/AlarmCheck';
 import { PrimaryButton, formatLocalDate } from '../ui/Form';
+import { NextUpCard } from '../ui/NextUpCard';
 import { colors, fonts, space } from '../ui/theme';
+
+const EARLY = ['visa', 'passport', 'passports', 'insurance'];
 
 /**
  * Straight after saving a new trip: the leave time and how it was worked
@@ -28,6 +32,8 @@ export default function Ready() {
   const r = reveal(trip, buildTimeline(trip), new Date());
   const others = packers(travellers(trip, data.owners)).filter((p) => p.id !== data.meId);
   const waiting = others.filter((p) => !p.ownPhone);
+  // What takes time, while there's still time: the rest can wait for Today.
+  const early = nextUp(trip, saved, data, { alarmsOk: true, backedUp: true, soon: false }, new Date()).filter((t) => EARLY.includes(t.key));
   const needsItems = savedItems(data.items).length === 0;
   const next = () => {
     router.back();
@@ -54,6 +60,8 @@ export default function Ready() {
       {r && r.rows.length > 0 ? <Text style={styles.note}>Drive longer than that? Change it under Edit trip, in Timings.</Text> : null}
 
       {checking.current ? <AlarmCheck /> : null}
+
+      <NextUpCard tasks={early} trip={trip} title="Sort out early" />
 
       {waiting.length > 0 ? (
         <View style={styles.card}>

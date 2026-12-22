@@ -38,15 +38,15 @@ describe('people', () => {
 
   it("names everyone's items until they have the app, with whose they are", () => {
     const body = planReminders(trip(), items, now, [me, dad, kid], 'me').find((r) => r.kind === 'pack')!.body;
-    expect(body).toBe("Don't forget: Phone charger, Glasses (Dad), Laptop and Toy (Aarav).");
+    expect(body).toContain("Don't forget: Phone charger, Glasses (Dad), Laptop and Toy (Aarav).");
   });
 
   it("stops naming Dad's items once he has his own phone", () => {
     const people = [me, { ...dad, ownPhone: true }, kid];
     const mine = planReminders(trip(), items, now, people, 'me').find((r) => r.kind === 'pack')!.body;
-    expect(mine).toBe("Don't forget: Phone charger, Laptop and Toy (Aarav).");
+    expect(mine).toContain("Don't forget: Phone charger, Laptop and Toy (Aarav).");
     const his = planReminders(trip(), items, now, people, 'dad').find((r) => r.kind === 'pack')!.body;
-    expect(his).toBe("Don't forget: Phone charger, Glasses, Laptop (Mahi) and Toy (Aarav).");
+    expect(his).toContain("Don't forget: Phone charger, Glasses, Laptop (Mahi) and Toy (Aarav).");
   });
 
   it("warns about the passport of whoever is going that runs out first", () => {

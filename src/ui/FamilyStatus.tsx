@@ -1,7 +1,9 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { packedWords } from '../domain/checklist';
 import { travellers } from '../domain/people';
 import { setStatus, showStatus, STATUS_STEPS, statusOn } from '../domain/status';
+import { buildTimeline } from '../domain/timeline';
 import type { Trip } from '../domain/types';
 import { useAppData } from '../state/AppData';
 import { colors, fonts, space } from './theme';
@@ -30,11 +32,16 @@ export function FamilyStatus({ trip, now }: { trip: Trip; now: Date }) {
   const { data, update } = useAppData();
   const going = travellers(trip, data.owners);
   if (going.length < 2 || !showStatus(trip, going, now)) return null;
+  const steps = buildTimeline(trip);
+  const packing = going.flatMap((p) => {
+    const words = p.id !== data.meId && !p.child ? packedWords(trip, data.items, steps, data.owners, p.id, now) : undefined;
+    return words ? [{ p, words }] : [];
+  });
   const me = going.find((p) => p.id === data.meId);
   const mine = me && statusOn(me, trip.id, now);
   // Only people with the app can send one: nobody waits for news from the baby.
   // Your own news is the chips below, so only the others are listed.
-  const quiet = going.filter((p) => p.id !== data.meId && p.ownPhone && !statusOn(p, trip.id, now)).map((p) => p.name);
+  const quiet = going.filter((p) => p.id !== data.meId && p.ownPhone && !statusOn(p, trip.id, now) && !packing.some((x) => x.p.id === p.id)).map((p) => p.name);
   return (
     <View style={styles.box}>
       <Text style={styles.title}>Where everyone is</Text>
@@ -47,6 +54,13 @@ export function FamilyStatus({ trip, now }: { trip: Trip; now: Date }) {
           </Text>
         ) : null;
       })}
+      {/* From the evening of packing: how the others are getting on with theirs. */}
+      {packing.map(({ p, words }) => (
+        <Text key={`pack:${p.id}`} style={styles.line}>
+          <Text style={styles.name}>{p.name}</Text>
+          {`: ${words}`}
+        </Text>
+      ))}
       {/* Everyone without news on one line, not a line each. */}
       {quiet.length > 0 ? <Text style={styles.quiet}>No update yet from {list(quiet)}</Text> : null}
       {me ? (

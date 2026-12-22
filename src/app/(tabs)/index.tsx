@@ -13,6 +13,7 @@ import { useNow } from '../../hooks/useNow';
 import { sendFeedback } from '../../feedback/sendFeedback';
 import { useAppData } from '../../state/AppData';
 import { Checklist } from '../../ui/Checklist';
+import { leftOnTime } from '../../domain/afterTrip';
 import { AfterTrip } from '../../ui/AfterTrip';
 import { AlarmWarning } from '../../ui/AlarmWarning';
 import { useAlarmChecks } from '../../ui/AlarmCheck';
@@ -110,6 +111,8 @@ export default function Today() {
         now,
       )
     : [];
+  const onTime = leftOnTime(currentTrip, steps, data.meId);
+  const overWords = trip.nothingLeft ? (onTime ? 'You left on time and nothing was left behind.' : 'Nothing was left behind.') : 'This trip is over.';
   const openTrip = () => {
     viewTrip(currentTrip.id);
     router.navigate('/trip');
@@ -125,7 +128,7 @@ export default function Today() {
           title={open.title}
           items={openItems}
           owners={data.owners}
-            meId={data.meId}
+          meId={data.meId}
           done={trip.ticked[tickKey(open)] ?? []}
           onToggle={(itemId) => update((d) => toggleTick(d, trip.id, tickKey(open), itemId))}
         />
@@ -166,7 +169,7 @@ export default function Today() {
         </Pressable>
       ) : (
         <View style={styles.overBox}>
-          {trip.reviewed ? <Text style={styles.emptyText}>This trip is over.</Text> : <AfterTrip trip={currentTrip} steps={steps} />}
+          {trip.reviewed ? <Text style={styles.emptyText}>{overWords}</Text> : <AfterTrip trip={currentTrip} steps={steps} />}
           <PrimaryButton
             label="Plan your next trip"
             onPress={() => router.push({ pathname: '/trip/edit', params: { new: '1' } })}
