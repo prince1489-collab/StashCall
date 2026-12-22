@@ -240,7 +240,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       const leave = find('leave');
       return {
         title: 'Time to pack',
-        body: `${list ? `Don't forget: ${list}.` : 'Pack tonight so tomorrow morning is calm.'}${leave ? ` Leave home tomorrow at ${leave.localTime}.` : ''}`,
+        body: `${list ? `Don't forget: ${list}.` : 'Pack tonight so tomorrow morning is calm.'}${leave ? ` Leave home ${leaveDay(step, leave)} at ${leave.localTime}.` : ''}`,
       };
     }
     case 'wake': {
@@ -272,7 +272,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       const leave = find('returnLeave');
       return {
         title: 'Pack to go home',
-        body: `${list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.'}${leave ? ` Leave for the airport tomorrow at ${leave.localTime}.` : ''}`,
+        body: `${list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.'}${leave ? ` Leave for the airport ${leaveDay(step, leave)} at ${leave.localTime}.` : ''}`,
       };
     }
     case 'returnWake': {
@@ -290,7 +290,7 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
       // Moving across town: tomorrow's plan in one line.
       const move = find('moveOn');
       const leave = find('stopLeave');
-      const tomorrow = leave ? ` Leave tomorrow at ${leave.localTime}.` : move ? ` Tomorrow: check out by ${move.localTime}${find('stayIn') ? `, check in from ${find('stayIn')!.localTime}` : ''}.` : '';
+      const tomorrow = leave ? ` Leave ${leaveDay(step, leave)} at ${leave.localTime}.` : move ? ` Check out ${leaveDay(step, move)} by ${move.localTime}${find('stayIn') ? `, check in from ${find('stayIn')!.localTime}` : ''}.` : '';
       return {
         title: step.title,
         body: `${list ? `Don't leave behind: ${list}.` : 'Pack tonight so the morning is calm.'}${tomorrow}`,
@@ -432,6 +432,14 @@ function directions(trip: Trip, stopId: string | undefined): { url?: string } {
   const stop = trip.stops?.find((x) => x.id === stopId);
   const url = directionsTo(stop?.stay, stop?.checkout);
   return url ? { url } : {};
+}
+
+/** "today" or "tomorrow": a flight just after midnight means packing and leaving on the same evening. */
+function leaveDay(pack: TimelineStep, leave: TimelineStep): string {
+  const day = (d: Date) => instantToZoned(d, leave.timeZone).slice(0, 10);
+  const on = day(leave.at);
+  if (on === day(pack.at)) return 'today';
+  return prevDay(on) === day(pack.at) ? 'tomorrow' : `on ${leave.at.toLocaleDateString('en-GB', { weekday: 'long', timeZone: leave.timeZone })}`;
 }
 
 /** Days before setting off that the summary comes, and the time of day. */

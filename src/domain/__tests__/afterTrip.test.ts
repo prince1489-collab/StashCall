@@ -89,6 +89,13 @@ describe('the evening before', () => {
     const pack = planAllReminders(data, new Date('2026-12-23T09:00:00Z')).find((r) => r.kind === 'pack')!;
     expect(pack.body).toContain('Leave home tomorrow at 17:25.');
   });
+
+  it('says today when a flight just after midnight means leaving that same evening', () => {
+    const night: Trip = { ...trip, flight: { ...trip.flight!, departure: '2027-01-07T02:15', lands: '2027-01-07T16:00', bufferMinutes: 180, travelMinutes: 60 } };
+    const pack = planAllReminders({ ...data, trips: [night] }, new Date('2026-12-23T09:00:00Z')).find((r) => r.kind === 'pack')!;
+    expect(pack.at.toISOString().slice(0, 10)).toBe('2027-01-06');
+    expect(pack.body).toContain('Leave home today at 22:15.');
+  });
 });
 
 describe('three days before', () => {
