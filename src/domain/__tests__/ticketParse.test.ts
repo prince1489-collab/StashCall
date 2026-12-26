@@ -625,4 +625,21 @@ describe('an IndiGo table with a flight already flown', () => {
     const d = parseTicketText(single('10 Jan 2027', '6E 854', 'BOM', 'DEL'), today);
     expect([d.from?.code, d.to?.code]).toEqual(['BOM', 'DEL']);
   });
+
+  it('reads it as a phone really did, with other cells mixed in', () => {
+    // What the phone read, name changed: "Mumbai (T2) 06:15" runs together,
+    // so the first departure comes before the "Departs" heading.
+    const blocks = [
+      'IndiGo Flight(s)', 'Date', '24 Sep\n26', 'Date', 'From', '10 Jan\n27', '(Terminal)', 'IndiGo Flight(s)', 'Mumbai (T2) 06:15', 'From', '(Terminal)',
+      'Udaipur', 'Departs', 'Remove', '18:30', 'Seats and Additional Services', 'Mr. Test Person', 'Departs', 'BOM', 'Flight', 'Number', '(Aircraft', 'type)',
+      '6E6794', '(A321)', 'Flight', 'Number', '(Aircraft', 'Mr. Test Person', 'type)', '6E 854', '(A321)', 'Check-', 'UDR', 'in/Bag', 'drop', 'closes', '05:15',
+      'Check-', 'in/Bag', 'drop', 'closes', '17:30', 'UDR', 'Zoom in', 'To', '(Terminal)', 'Udaipur', 'To', '(Terminal)', 'Mumbai\n(T2)', 'BO', 'Arrives Via',
+      '07:40', '979', 'Arives Via', '20:00', 'Close',
+    ];
+    const d = parseTicketText(blocks, today);
+    expect(d).toMatchObject({ flightNumber: '6E6794', departure: '2026-09-24T06:15', arrival: '2026-09-24T07:40', terminal: 'T2' });
+    expect([d.from?.code, d.to?.code]).toEqual(['BOM', 'UDR']);
+    expect(d.returnFlight).toMatchObject({ flightNumber: '6E854', departure: '2027-01-10T18:30', arrival: '2027-01-10T20:00' });
+    expect([d.returnFlight?.from?.code, d.returnFlight?.to?.code]).toEqual(['UDR', 'BOM']);
+  });
 });
