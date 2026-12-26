@@ -19,6 +19,8 @@ import { countryName } from '../../domain/countries';
 import { CountryPicker } from '../../ui/CountryPicker';
 import { WhoGoing } from '../../ui/WhoGoing';
 import { newTripGoing } from '../../domain/groups';
+import { stayWords } from '../../domain/places';
+import type { Place } from '../../domain/places';
 import type { FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
 import { defaultTrain } from '../../domain/trains';
 import { blankStop, checkoutStop, stopName, withReadStops, zoneCity } from '../../domain/stops';
@@ -907,7 +909,7 @@ export default function EditTrip() {
                 onChange={(packTime) => setF({ packTime })}
               />
             </FoldedRows>
-            {isSet(blanks, 'flight') ? <Landing leg={flight} place="hotel" onChange={setF} /> : null}
+            {isSet(blanks, 'flight') ? <Landing leg={flight} place="hotel" stay={existing?.stay} onChange={setF} /> : null}
           </>
         ) : null}
       </Section>
@@ -1508,7 +1510,7 @@ const styles = StyleSheet.create({
  * home: plans the ride from the airport. Optional; a ticket fills it in
  * when it shows the arrival time.
  */
-function Landing({ leg, place, onChange }: { leg: FlightLeg; place: 'hotel' | 'home'; onChange: (patch: Partial<FlightLeg>) => void }) {
+function Landing({ leg, place, stay, onChange }: { leg: FlightLeg; place: 'hotel' | 'home'; /** Where the ride goes, when it's a saved place. */ stay?: Place; onChange: (patch: Partial<FlightLeg>) => void }) {
   const last = leg.connections?.length ? leg.connections[leg.connections.length - 1].departure : leg.departure;
   if (!leg.lands) {
     return (
@@ -1517,7 +1519,7 @@ function Landing({ leg, place, onChange }: { leg: FlightLeg; place: 'hotel' | 'h
         onPress={() => onChange({ lands: addLocalMinutes(last, 120) })}
         accessibilityRole="button"
       >
-        + When you land, to plan the ride to {place === 'hotel' ? 'the hotel' : 'home'}
+        + When you land, to plan the ride to {place === 'hotel' ? stayWords(stay).to : 'home'}
       </Text>
     );
   }
@@ -1538,7 +1540,7 @@ function Landing({ leg, place, onChange }: { leg: FlightLeg; place: 'hotel' | 'h
         min={15}
       />
       <MinutesStepper
-        label={place === 'hotel' ? 'Airport to hotel' : 'Airport to home'}
+        label={place === 'home' ? 'Airport to home' : stay?.kind ? `Airport to ${stayWords(stay).to}` : 'Airport to hotel'}
         value={leg.onwardMinutes ?? DEFAULTS.travelMinutes}
         onChange={(onwardMinutes) => onChange({ onwardMinutes })}
         min={15}

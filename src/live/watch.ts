@@ -1,4 +1,5 @@
 import { dueFlights, livePlan, pruneLive } from '../domain/live';
+import { homeFor } from '../domain/savedPlaces';
 import { isGoing } from '../domain/people';
 import { drives, roundDrive, trafficAlert, trafficDue } from '../domain/traffic';
 import type { TrafficCheck } from '../domain/traffic';
@@ -52,7 +53,7 @@ export async function checkNow(data: AppData, now: Date, api: Fetchers): Promise
     // this round's flight news already in, so traffic is saved against the new times.
     const fresh = found.get(trip.id);
     const plan = livePlan(fresh ? { ...trip, live: { ...trip.live, ...fresh } } : trip, data.meId);
-    for (const d of drives(plan, { home: data.home, stay: trip.stay })) {
+    for (const d of drives(plan, { home: homeFor(data, plan), stay: trip.stay })) {
       const last = data.traffic?.[d.key];
       if (!trafficDue(d, last, now)) continue;
       const seconds = await api.drive(d.from, d.to);

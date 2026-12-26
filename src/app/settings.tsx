@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { savedPlaces } from '../domain/savedPlaces';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
@@ -101,11 +102,11 @@ export default function Settings() {
           </>
         )}
         <Nav
-          label="Home"
-          value={data.home ? undefined : 'Pin it for traffic and rides to the airport'}
-          onPress={() => router.push({ pathname: '/place', params: { kind: 'home' } })}
+          label="Your places"
+          value={data.home ? 'Homes and places you often stay' : 'Your home, and anywhere else you often stay'}
+          onPress={() => router.push('/places')}
         >
-          {data.home ? data.home.name || 'Pin added' : undefined}
+          {savedPlaces(data).length || undefined}
         </Nav>
         <Nav label="Check alarms" value="See what your phone allows, and ring a test" onPress={() => router.push('/alarms')} />
         {NATIVE_ALARMS ? (
