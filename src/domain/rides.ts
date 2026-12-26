@@ -1,7 +1,7 @@
 import { AIRPORTS } from './airports';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
 import { exitMinutes } from './timeline';
-import { mapsLink, pinLabel } from './places';
+import { mapsLink, pinLabel, stayWords } from './places';
 import { lastStay, stayBefore } from './stops';
 import type { Place } from './places';
 import type { FlightLeg, HotelCheckout, TimelineStep, Trip } from './types';
@@ -60,7 +60,7 @@ export function fillMessage(template: string, ride: Ride): string {
 }
 
 /** "home", or the hotel's name when the person gave one. */
-const placeName = (kind: 'home' | 'hotel', place?: Place) => place?.name?.trim() || (kind === 'home' ? 'home' : 'the hotel');
+const placeName = (kind: 'home' | 'hotel', place?: Place) => place?.name?.trim().replace(/^home$/i, 'home') || (kind === 'home' ? 'home' : stayWords(place).to);
 
 /** The ride to the airport for a flight, from home or the hotel (`place`, when its pin is known). */
 export function rideTo(f: FlightLeg, pickup: { day: string; time: string } | undefined, from: 'home' | 'hotel', place?: Place): Ride {

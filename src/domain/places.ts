@@ -9,6 +9,19 @@ export interface Place {
   name?: string;
   lat: number;
   lng: number;
+  /** One of someone's own homes, or somewhere else they know. Unset: a hotel. */
+  kind?: 'home' | 'other';
+}
+
+/**
+ * How the plan speaks of where you're staying: "the hotel", unless it's a
+ * home or a friend's place, which goes by its own name.
+ */
+export function stayWords(p?: Place): { to: string; at: string; ride: string } {
+  const name = p?.kind && p.name?.trim();
+  if (p?.kind === 'home' && (!name || /^home$/i.test(name))) return { to: 'home', at: 'Home', ride: 'Ride home' };
+  if (name) return { to: name, at: `At ${name}`, ride: `Ride to ${name}` };
+  return { to: 'the hotel', at: 'At the hotel', ride: 'Ride to the hotel' };
 }
 
 /**

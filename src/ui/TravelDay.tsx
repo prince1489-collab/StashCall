@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { homeFor } from '../domain/savedPlaces';
 import type { Href } from 'expo-router';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -43,7 +44,7 @@ export function TravelDayCard({
 }) {
   const { data, update, viewTrip } = useAppData();
   const s = day.now;
-  const places = { home: data.home, stay: trip.stay };
+  const places = { home: homeFor(data, trip), stay: trip.stay };
   const flight = s.kind === 'checkin' ? stepFlight(s) : undefined;
   const action = flight && s.link ? { label: 'Check in', url: checkInPath(trip.id, flight) } : stepAction(s, steps, trip, data.driverTemplates, places);
   // Whatever is next, the time to walk out of the door stays in sight.

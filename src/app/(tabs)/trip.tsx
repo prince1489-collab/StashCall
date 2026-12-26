@@ -15,6 +15,8 @@ import { journeyFlights, journeyOver } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
 import { planJourneys, stayAirport, stopName, zoneCity } from '../../domain/stops';
 import { directionsTo } from '../../domain/rides';
+import { describeChanges, withHomeTimes } from '../../domain/driveTime';
+import { homeFor, homes, nearAirport, savedPlaces } from '../../domain/savedPlaces';
 import { formatTripDays, pastTrips, stayDates, tripSpan, upcomingTrips } from '../../domain/trips';
 import { stepItemNames } from '../../domain/tripItems';
 import type { Person, TimelineStep, Trip } from '../../domain/types';
@@ -22,7 +24,7 @@ import { useNow } from '../../hooks/useNow';
 import { useAppData } from '../../state/AppData';
 import { useSync } from '../../sync/SyncProvider';
 import { BeforeYouGo } from '../../ui/BeforeYouGo';
-import { PrimaryButton, deviceZone, formatLocalDate } from '../../ui/Form';
+import { PrimaryButton, deviceZone, formatLocalDate, formatMinutes } from '../../ui/Form';
 import { BoardingPasses } from '../../ui/BoardingPasses';
 import { JourneyRides, stepAction } from '../../ui/RideLinks';
 import { FamilyStatus } from '../../ui/FamilyStatus';
@@ -216,9 +218,9 @@ function TripDetail({ trip }: { trip: Trip }) {
   const planId = person?.id ?? data.meId;
   // Ride links are for the person holding this phone.
   const isMe = (person?.id ?? data.meId) === data.meId;
-  const places = { home: data.home, stay: trip.stay };
   // This phone's flights as booked, before live times move them.
   const booked = tripFor(trip, data.meId);
+  const places = { home: homeFor(data, booked), stay: trip.stay };
   const share = () =>
     Share.share({ message: tripChecklistText(mine, data.items, data.owners, formatLocalDate) }).catch(() => {});
   const days = formatTripDays(plan, now.getFullYear());
@@ -274,6 +276,7 @@ function TripDetail({ trip }: { trip: Trip }) {
           </View>
         </View>
       ) : null}
+      {isMe && (plan.flight || plan.returnFlight) ? <StartHome trip={booked} /> : null}
       {plan.stops?.length ? (
         <MultiStop trip={trip} plan={plan} steps={steps} isMe={isMe} booked={booked} now={now} />
       ) : (
@@ -292,7 +295,7 @@ function TripDetail({ trip }: { trip: Trip }) {
               {isMe ? <JourneyRides f={plan.returnFlight} leave={steps.find((s) => s.kind === 'returnLeave')} home places={places} bookedLands={booked.returnFlight?.lands} dark={!!plan.flight && outDone} group={going.length > 1} /> : null}
             </Journey>
           ) : null}
-          {plan.checkout || trip.stay || (plan.flight && plan.returnFlight) ? <StayRow trip={trip} /> : null}
+          {plan.checkout || trip.stay || plan.flight ? <StayRow trip={trip} /> : null}
         </>
       )}
       <Text style={styles.sectionHeading}>Day by day</Text>
@@ -325,8 +328,51 @@ function TripDetail({ trip }: { trip: Trip }) {
   );
 }
 
+/** "From Mumbai home · Change", for someone with more than one home. */
+function StartHome({ trip }: { trip: Trip }) {
+  const { data, update } = useAppData();
+  const [open, setOpen] = useState(false);
+  const all = homes(data);
+  const at = homeFor(data, trip);
+  if (all.length < 2 || !at) return null;
+  const back = trip.returnFlight ? (trip.flight ? 'Leaving from and back to' : 'Back to') : 'Leaving from';
+  if (!open)
+    return (
+      <Text style={styles.startHome} onPress={() => setOpen(true)} accessibilityRole="button">
+        {back} {at.name} · <Text style={styles.startChange}>Change</Text>
+      </Text>
+    );
+  const pick = async (id: string) => {
+    setOpen(false);
+    if (id === at.id) return;
+    const home = all.find((p) => p.id === id)!;
+    await update((d) => ({ ...d, startFrom: { ...d.startFrom, [trip.id]: id } }));
+    // The drive to the airport is a different one now: offer its time.
+    const shared = data.trips.find((t) => t.id === trip.id);
+    const changes = shared ? withHomeTimes(shared, data.meId, home, data.owners).changes : [];
+    if (changes.length === 0) return;
+    Alert.alert('Use these drive times?', `${describeChanges(changes, formatMinutes)}\n\nWorked out from the map, without traffic. Your plan moves to match, and you can still change them under Edit trip.`, [
+      { text: 'Keep my times', style: 'cancel' },
+      { text: 'Use them', onPress: () => update((d) => ({ ...d, trips: d.trips.map((t) => (t.id === trip.id ? withHomeTimes(t, d.meId, home, d.owners).trip : t)) })) },
+    ]);
+  };
+  return (
+    <View style={styles.startPick}>
+      <Text style={styles.whoHeading}>{back}</Text>
+      <View style={styles.planChips}>
+        {all.map((p) => (
+          <Pressable key={p.id} onPress={() => void pick(p.id)} style={[styles.pick, p.id === at.id && styles.pickOn]} accessibilityRole="button" accessibilityState={{ selected: p.id === at.id }}>
+            <Text style={[styles.pickName, p.id === at.id && styles.pickNameOn]}>{p.name}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** Where a stay is: its name and dates first, then checking in, the notes, and directions. */
-function StayRow({ trip, stopId, label = 'Staying at' }: { trip: Trip; stopId?: string; label?: string }) {
+function StayRow({ trip, stopId, label = trip.returnFlight ? 'Staying at' : 'Where to after landing' }: { trip: Trip; stopId?: string; label?: string }) {
+  const { data } = useAppData();
   const i = stopId ? (trip.stops ?? []).findIndex((s) => s.id === stopId) : -1;
   const at = i >= 0 ? trip.stops![i] : trip;
   const { stay, checkout: c } = at;
@@ -336,11 +382,15 @@ function StayRow({ trip, stopId, label = 'Staying at' }: { trip: Trip; stopId?: 
   const name = c?.hotelName?.trim() || stay?.name;
   const times = [c?.checkIn && `Check in from ${c.checkIn.slice(11, 16)}`, c && `check out by ${c.checkout.slice(11, 16)}`].filter(Boolean).join(', ');
   const go = directionsTo(stay, c);
+  const pin = (use?: string) => router.push({ pathname: '/place', params: { kind: 'stay', trip: trip.id, ...(stopId && { stop: stopId }), ...(use && { use }) } });
+  // Landing near one of their own places: offer it in one tap.
+  const start = homeFor(data, tripFor(trip, data.meId));
+  const near = stay || c ? [] : savedPlaces(data).filter((p) => p.id !== start?.id && nearAirport(p, stayAirport(trip, i)));
   return (
     <View style={styles.stay}>
       <Pressable
         style={{ flex: 1 }}
-        onPress={() => router.push({ pathname: '/place', params: { kind: 'stay', trip: trip.id, ...(stopId && { stop: stopId }) } })}
+        onPress={() => pin()}
         accessibilityRole="button"
         accessibilityHint="Change its place on the map"
       >
@@ -352,7 +402,12 @@ function StayRow({ trip, stopId, label = 'Staying at' }: { trip: Trip; stopId?: 
             {c.notes.trim()}
           </Text>
         ) : null}
-        {!stay ? <Text style={styles.stayAdd}>Add where it is on the map ›</Text> : null}
+        {near.map((p) => (
+          <Text key={p.id} style={styles.stayAdd} onPress={() => pin(p.id)} accessibilityRole="button">
+            Going to {p.name}? Use it ›
+          </Text>
+        ))}
+        {!stay ? <Text style={styles.stayAdd}>{near.length > 0 ? 'Somewhere else ›' : c ? 'Add where it is on the map ›' : 'Choose a saved place or find a hotel ›'}</Text> : null}
       </Pressable>
       {go ? (
         <Text style={styles.stayGo} onPress={() => Linking.openURL(go).catch(() => {})} accessibilityRole="link" accessibilityLabel={`Directions to ${name ?? 'your stay'}`}>
@@ -384,7 +439,8 @@ function MultiStop({
 }) {
   const { data } = useAppData();
   const [shown, setShown] = useState<string[]>([]);
-  const journeys = planJourneys(plan, data.home);
+  const home = homeFor(data, booked);
+  const journeys = planJourneys(plan, home);
   const over = journeys.map((j) => journeyOver(j.leg, now));
   const firstLeft = over.indexOf(false);
   const leadKey = journeys[firstLeft >= 0 ? firstLeft : journeys.length - 1]?.key;
@@ -405,7 +461,7 @@ function MultiStop({
       );
     }
     // Rides: from home or the last hotel, to the next hotel or home.
-    const places = j.way === 'out' ? { home: data.home, stay: j.to } : j.way === 'stop' ? { home: data.home, stay: j.from, next: j.to } : { home: data.home, stay: j.from };
+    const places = j.way === 'out' ? { home, stay: j.to } : j.way === 'stop' ? { home, stay: j.from, next: j.to } : { home, stay: j.from };
     return (
       <Journey key={j.key} label={label} f={j.leg} lead={lead}>
         {isMe && (!over[i] || j.way === 'home') ? (
@@ -595,6 +651,9 @@ const styles = StyleSheet.create({
   liveLine: { fontSize: 12, color: colors.muted },
   onNavy: { color: '#fff' },
   onNavyMuted: { color: colors.onAccentMuted },
+  startHome: { fontSize: 14, color: colors.muted, marginTop: space.m, lineHeight: 20 },
+  startChange: { color: colors.accent, fontWeight: '600' },
+  startPick: { marginTop: space.m, gap: space.s },
   pick: { backgroundColor: colors.card, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingHorizontal: space.m, paddingVertical: space.s, maxWidth: 180 },
   pickOn: { backgroundColor: colors.accent, borderColor: colors.accent },
   pickName: { fontSize: 14, fontFamily: fonts.bold, color: colors.text },
