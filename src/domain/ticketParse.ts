@@ -310,6 +310,7 @@ const minutesUntil = (a: string, b: string) => (clockMinutes(b) - clockMinutes(a
  * left out rather than given a wrong date.
  */
 function bagDropFlights(text: string, today: Date): FlightDetails[] | undefined {
+  if (!/\bindigo\b|\b6E\s?-?\s?\d{2,4}\b/i.test(text)) return undefined;
   if (!/bag\s*drop/i.test(text) || !/\bdepart/i.test(text) || !/\barriv/i.test(text)) return undefined;
   const seats = text.search(/\bseats\s+and\s+additional/i);
 
@@ -318,6 +319,11 @@ function bagDropFlights(text: string, today: Date): FlightDetails[] | undefined 
   const days = [...text.matchAll(new RegExp(`(?:\\b(\\d{1,2})[\\s\\-]*)?\\b${MONTH}\\b(?:[\\s,\\-]*(\\d{4}|\\d{2})(?![\\d:.]))?`, 'gi'))]
     .filter((m) => m.index >= dateHeading && (m[1] || m[3]))
     .map((m) => ({ d: m[1] ? Number(m[1]) : undefined, m: monthOf(m[2]), y: m[3] ? Number(m[3].length === 2 ? `20${m[3]}` : m[3]) : undefined }));
+  // "January 10, 2027" is a whole date, not one with its day lost: the
+  // other readers know it.
+  const thisYear = today.getFullYear();
+  const monthFirst = new RegExp(`\\b${MONTH}\\.?\\s+\\d{1,2}${ORD},?\\s+20\\d{2}\\b`, 'i').test(text);
+  if (monthFirst || days.some((x) => !x.d && Math.abs(x.y! - thisYear) > 1)) return undefined;
   const n = days.length;
   if (n < 1 || n > 4) return undefined;
 
@@ -332,12 +338,16 @@ function bagDropFlights(text: string, today: Date): FlightDetails[] | undefined 
 
   const numbers = [...new Set([...text.matchAll(/\b6E\s?-?\s?(\d{2,4})\b/g)].map((m) => `6E${m[1]}`))];
 
-  // The cities by name: From and To for each flight. The seat table names
-  // the airports again, by code.
-  const cities = airportHits(text)
-    .filter((h) => !/^[A-Z]{3}$/.test(text.slice(h.index, h.end)))
-    .map((h) => ({ ...h, terminal: /^\s*\(T\s?(\d)\)/.exec(text.slice(h.end))?.[1] }));
-  const table = cities.length > 2 * n && seats !== -1 ? cities.filter((h) => h.index < seats) : cities;
+  // From and To for each flight: the cities by name, else by code. The seat
+  // table names the airports again, by code.
+  const stops = airportHits(text).map((h) => ({
+    ...h,
+    coded: /^[A-Z]{3}$/.test(text.slice(h.index, h.end)),
+    terminal: /^\s*\(T\s?(\d)\)/.exec(text.slice(h.end))?.[1],
+  }));
+  const beforeSeats = stops.filter((h) => seats === -1 || h.index < seats);
+  const named = (list: typeof stops) => list.filter((h) => !h.coded);
+  const table = [named(stops), named(beforeSeats), beforeSeats.filter((h) => h.coded), beforeSeats].find((list) => list.length === 2 * n) ?? [];
   // Read by columns, both From cities come before either To city; read by
   // rows, each flight's two cities come together.
   const byColumn = n > 1 && rows.every((r) => r.lands.index > rows[n - 1].departs.index);

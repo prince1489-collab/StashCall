@@ -605,4 +605,24 @@ describe('an IndiGo table with a flight already flown', () => {
     expect(d.departure).toBe('2027-09-24T06:15');
     expect(d.arrival).toBeUndefined();
   });
+
+  const single = (date: string, number: string, from: string, to: string) => [
+    'Date', 'From', 'Departs', 'Flight Number', 'Check-in/Bag drop closes', 'To', 'Arrives', date, from, '18:30', number, '17:30', to, '20:00',
+  ];
+
+  it("keeps another airline's flight number", () => {
+    const d = parseTicketText(single('10 Jan 2027', 'Flight AI854', 'Mumbai', 'Delhi'), today);
+    expect(d).toMatchObject({ flightNumber: 'AI854', departure: '2027-01-10T18:30' });
+  });
+
+  it('reads month-first dates', () => {
+    expect(parseTicketText(single('January 10, 2027', '6E 854', 'Mumbai', 'Delhi'), today).departure).toBe('2027-01-10T18:30');
+    // 26 is the day here, not the year.
+    expect(parseTicketText(single('January 26, 2027', '6E 854', 'Mumbai', 'Delhi'), today).departure).toBe('2027-01-26T18:30');
+  });
+
+  it('reads airports given only by code', () => {
+    const d = parseTicketText(single('10 Jan 2027', '6E 854', 'BOM', 'DEL'), today);
+    expect([d.from?.code, d.to?.code]).toEqual(['BOM', 'DEL']);
+  });
 });
