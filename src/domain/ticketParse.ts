@@ -64,8 +64,8 @@ export function findDates(text: string): Found<Day>[] {
   for (const m of text.matchAll(new RegExp(`\\b(\\d{1,2})${ORD}[\\s\\-]*${MONTH}(?:\\b|(?=\\d{2}\\b))\\.?(?:[\\s,\\-]*(\\d{4}|\\d{2}(?![:.]?\\d)))?`, 'gi'))) {
     add(m as RegExpExecArray, { d: Number(m[1]), m: monthOf(m[2]), y: year(m[3]) });
   }
-  // February 19, 2027
-  for (const m of text.matchAll(new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})${ORD}\\b(?:,?\\s*(\\d{4}))?`, 'gi'))) {
+  // February 19, 2027. Not "Sep 18:30", a month cut off from its day with a time after it.
+  for (const m of text.matchAll(new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})${ORD}\\b(?![:.]\\d)(?:,?\\s*(\\d{4}))?`, 'gi'))) {
     add(m as RegExpExecArray, { d: Number(m[2]), m: monthOf(m[1]), y: year(m[3]) });
   }
   // 2027-02-19
@@ -291,6 +291,107 @@ function columnFlights(text: string, today: Date): FlightDetails[] | undefined {
   });
 }
 
+/** Every way to choose `k` of `items`, keeping their order. */
+function choose<T>(items: T[], k: number): T[][] {
+  if (k === 0) return [[]];
+  return items.flatMap((x, i) => choose(items.slice(i + 1), k - 1).map((rest) => [x, ...rest]));
+}
+
+const clockMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+const minutesUntil = (a: string, b: string) => (clockMinutes(b) - clockMinutes(a) + 1440) % 1440;
+
+/**
+ * An IndiGo itinerary table, whatever order the phone read its cells in.
+ * Each flight has three times: it departs, bag drop closes a fixed 60 or 75
+ * minutes before that, and it arrives. That gap tells the times apart even
+ * when the columns are mixed up. Undefined when the times don't add up.
+ *
+ * A flight whose day couldn't be read comes back with no departure, so it's
+ * left out rather than given a wrong date.
+ */
+function bagDropFlights(text: string, today: Date): FlightDetails[] | undefined {
+  if (!/bag\s*drop/i.test(text) || !/\bdepart/i.test(text) || !/\barriv/i.test(text)) return undefined;
+  const seats = text.search(/\bseats\s+and\s+additional/i);
+
+  // A day and month, or a month whose day was lost ("Sep 26" is the year here).
+  const dateHeading = text.search(/^\s*Date\s*$/im);
+  const days = [...text.matchAll(new RegExp(`(?:\\b(\\d{1,2})[\\s\\-]*)?\\b${MONTH}\\b(?:[\\s,\\-]*(\\d{4}|\\d{2})(?![\\d:.]))?`, 'gi'))]
+    .filter((m) => m.index >= dateHeading && (m[1] || m[3]))
+    .map((m) => ({ d: m[1] ? Number(m[1]) : undefined, m: monthOf(m[2]), y: m[3] ? Number(m[3].length === 2 ? `20${m[3]}` : m[3]) : undefined }));
+  const n = days.length;
+  if (n < 1 || n > 4) return undefined;
+
+  // Times from the first "Departs" on, so the phone's clock and the email's
+  // own time aren't counted; else every time.
+  const all = findTimes(text);
+  const heading = text.search(/\bdepart/i);
+  const times = [all.filter((t) => t.index > heading), all].find((list) => list.length === 3 * n);
+  if (!times) return undefined;
+  const rows = bagDropTimes(times, n);
+  if (!rows) return undefined;
+
+  const numbers = [...new Set([...text.matchAll(/\b6E\s?-?\s?(\d{2,4})\b/g)].map((m) => `6E${m[1]}`))];
+
+  // The cities by name: From and To for each flight. The seat table names
+  // the airports again, by code.
+  const cities = airportHits(text)
+    .filter((h) => !/^[A-Z]{3}$/.test(text.slice(h.index, h.end)))
+    .map((h) => ({ ...h, terminal: /^\s*\(T\s?(\d)\)/.exec(text.slice(h.end))?.[1] }));
+  const table = cities.length > 2 * n && seats !== -1 ? cities.filter((h) => h.index < seats) : cities;
+  // Read by columns, both From cities come before either To city; read by
+  // rows, each flight's two cities come together.
+  const byColumn = n > 1 && rows.every((r) => r.lands.index > rows[n - 1].departs.index);
+  const stop = (i: number, to: boolean) => (table.length !== 2 * n ? undefined : byColumn ? table[to ? n + i : i] : table[2 * i + (to ? 1 : 0)]);
+
+  // The flights are listed in order. A year that couldn't be read is the
+  // one that keeps them so: 24 Sep before 10 Jan 2027 is in 2026.
+  const dated: (Day | undefined)[] = [];
+  let next: Day | undefined;
+  const key = (x: Day) => x.y! * 10000 + x.m * 100 + x.d;
+  for (let i = n - 1; i >= 0; i--) {
+    const { d, m, y } = days[i];
+    if (!d || !validDay({ m, d })) continue;
+    let day = withYear({ d, m, y }, today);
+    if (!y && next) {
+      day = { d, m, y: next.y };
+      if (key(day) > key(next)) day.y = next.y! - 1;
+    }
+    dated[i] = next = day;
+  }
+
+  return rows.map((row, i) => {
+    const from = stop(i, false);
+    const to = stop(i, true);
+    const f: FlightDetails = {};
+    if (dated[i]) f.departure = local(dated[i]!, row.departs.value);
+    // With a number missing, there's no telling whose the others are.
+    if (numbers.length === n) f.flightNumber = numbers[i];
+    if (from) f.from = from.airport;
+    if (to) f.to = to.airport;
+    if (from?.terminal) f.terminal = `T${from.terminal}`;
+    if (f.departure) f.arrival = arrivalAfter(f.departure, row.lands.value, undefined, undefined, { from: f.from?.timeZone, to: f.to?.timeZone });
+    return f;
+  });
+}
+
+/** Sorts 3n times into n departures, their bag drop closings and landings. */
+function bagDropTimes(times: Found<string>[], n: number): { departs: Found<string>; lands: Found<string> }[] | undefined {
+  const fits: { departs: Found<string>; lands: Found<string> }[][] = [];
+  for (const gap of [60, 75]) {
+    for (const departs of choose(times, n)) {
+      const rest = times.filter((t) => !departs.includes(t));
+      const closes = departs.map((d) => {
+        const at = rest.findIndex((t) => minutesUntil(t.value, d.value) === gap);
+        return at === -1 ? undefined : rest.splice(at, 1)[0];
+      });
+      if (closes.includes(undefined)) continue;
+      const rows = departs.map((d, i) => ({ departs: d, lands: rest[i] }));
+      if (rows.every((r) => minutesUntil(r.departs.value, r.lands.value) >= 30 && minutesUntil(r.departs.value, r.lands.value) <= 12 * 60)) fits.push(rows);
+    }
+  }
+  return fits.length === 1 ? fits[0] : undefined;
+}
+
 /**
  * When the booking was made, not when anyone flies: "30 Oct 26 11:12:20
  * (UTC)". Times with seconds are always timestamps like this one.
@@ -373,15 +474,25 @@ export function parseTicketText(blocks: string[], today: Date = new Date()): Tic
 
   // A booking with an outbound and a return flight lists two flight numbers.
   // Read each part on its own, then take the earliest as the outbound.
-  const flights = (columnFlights(flightText, today) ?? splitByFlight(flightText).map((part) => parseFlight(part, today)))
+  const table = bagDropFlights(flightText, today);
+  const flights = (table ?? columnFlights(flightText, today) ?? splitByFlight(flightText).map((part) => parseFlight(part, today)))
     .filter((f): f is FlightDetails => !!f.departure)
     .sort((a, b) => (a.departure! < b.departure! ? -1 : 1));
 
-  const details: TicketDetails = flights.length >= 2 ? groupFlights(flights) : fixDirection({ ...parseFlight(flightText, today) }, flightText);
+  const details: TicketDetails = flights.length >= 2 ? groupFlights(flights) : table ? { ...flights[0] } : fixDirection({ ...parseFlight(flightText, today) }, flightText);
+  dropLongLanding(details);
 
   const checkout = findCheckout(text, today);
   if (checkout) details.checkout = checkout;
   return details;
+}
+
+/**
+ * No flight within India takes over five hours: a landing later than that
+ * is some other flight's time. Better none than a wrong one.
+ */
+function dropLongLanding(d: TicketDetails): void {
+  if (!d.connections && d.departure && d.arrival && d.from?.country === 'IN' && d.to?.country === 'IN' && hoursBetween(d.departure, d.arrival) > 5) delete d.arrival;
 }
 
 /**

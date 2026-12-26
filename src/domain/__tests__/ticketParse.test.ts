@@ -541,3 +541,68 @@ describe('boarding pass with the boarding time printed first', () => {
     expect(d.departure).toBe('2026-12-06T07:00');
   });
 });
+
+describe('an IndiGo table with a flight already flown', () => {
+  // A dark-mode email: dates and headings wrap, "6E 854" has a space.
+  const today = new Date('2026-12-26T06:35:00Z');
+  const head = ['Flight', 'Number', '(Aircraft', 'type)', 'Check-', 'in/Bag', 'drop', 'closes'];
+  const byColumn = (first = '24 Sep\n26', second = '10 Jan\n27', number = '6E 854') => [
+    '12:04', 'IndiGo Flight(s)', 'Mr. Test Person', 'Date', first, 'IndiGo Flight(s)', 'Date', second,
+    'From', '(Terminal)', 'Mumbai (T2)', 'From', '(Terminal)', 'Udaipur', 'Departs', '06:15', 'Departs', '18:30',
+    'Flight', 'Number', '(Aircraft', 'type)', '6E6794', '(A321)', 'Flight', 'Number', '(Aircraft', 'type)', number, '(A321)',
+    'Check-', 'in/Bag', 'drop', 'closes', '05:15', 'Check-', 'in/Bag', 'drop', 'closes', '17:30',
+    'To', '(Terminal)', 'Udaipur', 'To', '(Terminal)', 'Mumbai\n(T2)', 'Arrives Via', '07:40', 'Arrives Via', '20:00',
+    'Seats and Additional Services', 'BOM', 'UDR', 'UDR', 'BO\nM',
+  ];
+  const byRow = [
+    'IndiGo Flight(s)', 'Date', 'From', '(Terminal)', 'Departs', ...head, 'To', '(Terminal)', 'Arrives', 'Via',
+    '24 Sep\n26', 'Mumbai (T2)', '06:15', '6E6794\n(A321)', '05:15', 'Udaipur', '07:40',
+    'IndiGo Flight(s)', 'Date', 'From', '(Terminal)', 'Departs', ...head, 'To', '(Terminal)', 'Arrives', 'Via',
+    '10 Jan\n27', 'Udaipur', '18:30', '6E 854\n(A321)', '17:30', 'Mumbai\n(T2)', '20:00',
+    'Seats and Additional Services', 'BOM', 'UDR', 'UDR', 'BO\nM',
+  ];
+  // Headings first, then the values column by column.
+  const headingsFirst = [
+    'Date', 'From', '(Terminal)', 'Departs', ...head, 'To', '(Terminal)', 'Arrives', 'Via',
+    '24 Sep\n26', '10 Jan\n27', 'Mumbai (T2)', 'Udaipur', '06:15', '18:30', '6E6794', '(A321)', '6E 854', '(A321)',
+    '05:15', '17:30', 'Udaipur', 'Mumbai\n(T2)', '07:40', '20:00',
+  ];
+
+  it.each([
+    ['column by column', byColumn()],
+    ['row by row', byRow],
+    ['headings first', headingsFirst],
+    ['without the first year', byColumn('24 Sep')],
+    ['without either year', byColumn('24 Sep', '10 Jan')],
+  ])('reads both flights %s', (_, blocks) => {
+    const d = parseTicketText(blocks, today);
+    expect(d).toMatchObject({ flightNumber: '6E6794', departure: '2026-09-24T06:15', arrival: '2026-09-24T07:40', terminal: 'T2' });
+    expect([d.from?.code, d.to?.code]).toEqual(['BOM', 'UDR']);
+    expect(d.returnFlight).toMatchObject({ flightNumber: '6E854', departure: '2027-01-10T18:30', arrival: '2027-01-10T20:00' });
+    expect([d.returnFlight?.from?.code, d.returnFlight?.to?.code]).toEqual(['UDR', 'BOM']);
+    expect(d.returnFlight?.terminal).toBeUndefined();
+  });
+
+  it('leaves out a flight whose day was lost, and keeps the other right', () => {
+    const d = parseTicketText(byColumn('Sep\n26'), today);
+    expect(d).toMatchObject({ flightNumber: '6E854', departure: '2027-01-10T18:30', arrival: '2027-01-10T20:00' });
+    expect(d.returnFlight).toBeUndefined();
+  });
+
+  it('gives no flight numbers when one could not be read', () => {
+    const d = parseTicketText(byColumn(undefined, undefined, 'bE B54'), today);
+    expect(d.departure).toBe('2026-09-24T06:15');
+    expect(d.returnFlight?.departure).toBe('2027-01-10T18:30');
+    expect(d.flightNumber).toBeUndefined();
+  });
+
+  it("doesn't read a time after a month as its day", () => {
+    expect(findDates('Sep\n18:30')).toEqual([]);
+  });
+
+  it("doesn't take the flight home's departure for a landing", () => {
+    const d = parseTicketText(['6E6794', '24 Sep 2027', 'Mumbai (T2)', '06:15', '18:30', 'Udaipur'], today);
+    expect(d.departure).toBe('2027-09-24T06:15');
+    expect(d.arrival).toBeUndefined();
+  });
+});
