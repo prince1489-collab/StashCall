@@ -5,6 +5,7 @@ import type { FollowedTrip } from '../domain/follow';
 import type { EntryRule } from '../domain/entryRules';
 import type { TravelGroup } from '../domain/groups';
 import type { Place } from '../domain/places';
+import type { SavedPlace } from '../domain/savedPlaces';
 import type { TrafficCheck } from '../domain/traffic';
 import type { InsuranceCover, Item, LocalDate, Owner, Ticket, Trip } from '../domain/types';
 
@@ -37,6 +38,10 @@ export interface AppData {
   driverTemplates?: { toAirport?: string; fromAirport?: string };
   /** This phone's person's home, with its map pin, for rides to and from the airport. Not shared. */
   home?: Place;
+  /** More places to pick for a trip: a second home, parents' house. On this phone only. */
+  places?: SavedPlace[];
+  /** The home a trip starts from, by trip id, when picked by hand (see homeFor). On this phone only. */
+  startFrom?: Record<string, string>;
   /** Booking references and surname for filling in online check-in. On this phone only, never shared. */
   checkIn?: CheckInDetails;
   /** Things on Next up waved away with "Not now": "home", "stay:<trip id>", "backup". On this phone only. */

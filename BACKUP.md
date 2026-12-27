@@ -62,6 +62,6 @@ The app asks for the code from the email, so the two emails it sends must show i
 
 ## What's backed up
 
-Trips, items and ticks, people with passport dates, insurance dates, and ticket pictures (the same as family sharing). Item and document photos, boarding passes, home pin, check-in details and driver messages stay on the phone.
+Trips, items and ticks, people with passport dates, insurance dates, and ticket pictures (the same as family sharing). Item and document photos, boarding passes, home pin and saved places, check-in details and driver messages stay on the phone.
 
 A phone that doesn't share yet gets a household of one when backup is turned on, so **Settings → Family** then shows an invite code. Inviting someone later just adds them to it. "Stop sharing on this phone" also stops the backup.

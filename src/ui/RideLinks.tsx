@@ -4,6 +4,7 @@ import { AIRPORTS } from '../domain/airports';
 import { airportPoint, terminalPin } from '../domain/airportPins';
 import { driverMessage, pickupDue, pickupText, pickupUpdate, rideFrom, rideTo, smsUrl, uberUrl, whatsappUrl } from '../domain/rides';
 import type { Places, Ride } from '../domain/rides';
+import { stayWords } from '../domain/places';
 import type { Place } from '../domain/places';
 import { addMinutes, timeLabel, zonedToInstant } from '../domain/time';
 import { exitMinutes } from '../domain/timeline';
@@ -158,7 +159,7 @@ export function JourneyRides({
       <RideLinks label="Ride to the airport" ride={to} dropoff={to.to} pin={terminalPin(f.airport, f.terminal)} pickup={start} dark={dark} />
       {from ? (
         <RideLinks
-          label={home ? 'Ride home' : 'Ride to the hotel'}
+          label={home ? 'Ride home' : stayWords(end).ride}
           ride={from}
           fromAirport
           note={there}

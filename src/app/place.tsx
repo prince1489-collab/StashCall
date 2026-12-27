@@ -9,41 +9,61 @@ import { upcomingTrips } from '../domain/trips';
 import type { Trip } from '../domain/types';
 import { isShortMapsLink, mapsLink, parsePin, pinLabel } from '../domain/places';
 import type { Place } from '../domain/places';
+import { MAIN_HOME, dropPlace, homeFor, putPlace, savedPlaces } from '../domain/savedPlaces';
+import type { SavedPlace } from '../domain/savedPlaces';
 import { airportPoint } from '../domain/airportPins';
 import { stayAirport } from '../domain/stops';
 import { findPlaces } from '../live/api';
 import type { FoundPlace } from '../live/api';
 import { useAppData } from '../state/AppData';
-import { PrimaryButton, Section, formatMinutes } from '../ui/Form';
+import { newId } from '../storage/store';
+import { PrimaryButton, Section, SwitchRow, formatMinutes } from '../ui/Form';
 import { colors, space } from '../ui/theme';
 
 /**
- * Home (this phone's person, kept on the phone) or where a trip stays
- * (shared with everyone going), as a name and a map pin. Rides from the
+ * Home or another saved place (this phone's person, kept on the phone), or
+ * where a trip stays (shared with everyone going), as a name and a map pin. Rides from the
  * airport then go straight there in Uber, and the driver gets a map link.
  */
 export default function PlaceScreen() {
   // `stop` names a further stop's hotel on a multi-stop trip; without it, the trip's first.
-  const { kind, trip: tripId, stop: stopId } = useLocalSearchParams<{ kind?: string; trip?: string; stop?: string }>();
+  // `use` is a saved place picked for the stay; `id` a saved place to change, unset for a new one.
+  const { kind, trip: tripId, stop: stopId, use, id } = useLocalSearchParams<{ kind?: string; trip?: string; stop?: string; use?: string; id?: string }>();
   const { data, update } = useAppData();
   const stay = kind === 'stay';
   const trip = stay ? data.trips.find((t) => t.id === tripId) : undefined;
   const stop = stopId ? trip?.stops?.find((s) => s.id === stopId) : undefined;
-  const saved = stay ? (stopId ? stop?.stay : trip?.stay) : data.home;
+  const other = kind === 'saved';
+  const mine = savedPlaces(data);
+  const picked = stay ? mine.find((p) => p.id === use) : undefined;
+  const saved: Place | undefined = stay ? (stopId ? stop?.stay : trip?.stay) : other ? data.places?.find((p) => p.id === id) : data.home;
   const booked = stopId ? stop?.checkout : trip?.checkout;
-  const [name, setName] = useState(saved?.name ?? booked?.hotelName ?? '');
+  const [name, setName] = useState(picked?.name ?? saved?.name ?? booked?.hotelName ?? '');
   // One box for all of it: a name, an address, a Google Maps link or a pin's numbers.
-  const [text, setText] = useState(saved ? '' : (booked?.notes?.trim().split('\n')[0] || booked?.hotelName || ''));
-  const [pin, setPin] = useState(saved && { lat: saved.lat, lng: saved.lng });
+  const [text, setText] = useState(saved || picked ? '' : (booked?.notes?.trim().split('\n')[0] || booked?.hotelName || ''));
+  const [pin, setPin] = useState<{ lat: number; lng: number } | undefined>(picked ?? saved);
+  // Whose place it is: unset for a hotel. A new saved place is most often another home.
+  const [placeKind, setPlaceKind] = useState<Place['kind']>(picked?.kind ?? saved?.kind ?? (other ? 'home' : undefined));
+  const [keep, setKeep] = useState(false);
   const [found, setFound] = useState<FoundPlace[]>([]);
   const [problem, setProblem] = useState<string>();
   const [looking, setLooking] = useState(false);
   // What the last lookup was for: a slow answer for older text is dropped.
   const latest = useRef('');
+  const savedId = useRef(id ?? newId());
+
+  /** One of their saved places, for this trip. */
+  const useSaved = (p: SavedPlace) => {
+    choose(p, p.name);
+    setPlaceKind(p.kind);
+    setKeep(false);
+  };
 
   const choose = (p: { lat: number; lng: number }, called?: string) => {
     setPin({ lat: p.lat, lng: p.lng });
     if (called) setName(called);
+    // Somewhere new on a trip is a hotel until they say otherwise.
+    if (stay) setPlaceKind(undefined);
     setFound([]);
     setText('');
   };
@@ -107,7 +127,10 @@ export default function PlaceScreen() {
         const base = place && timedIds?.has(t.id) ? timesFor(t, place).trip : t;
         return stay && t.id === tripId ? withPin(base, place) : base;
       });
-      return stay ? { ...d, trips } : { ...d, trips, home: place };
+      const next = { ...d, trips };
+      if (stay) return place && keep ? putPlace(next, { ...place, id: newId(), name: place.name!, kind: place.kind ?? 'other' }) : next;
+      if (other) return place ? putPlace(next, { ...place, id: savedId.current, name: place.name!, kind: place.kind ?? 'other' }) : dropPlace(next, savedId.current);
+      return { ...next, home: place };
     });
     router.back();
   };
@@ -121,10 +144,13 @@ export default function PlaceScreen() {
     const timedIds = new Set<string>();
     const changes: DriveChange[] = [];
     const now = new Date();
+    // Another home only moves the trips that start from it.
+    const after = other ? putPlace(data, { ...place, id: savedId.current, name: place.name!, kind: place.kind ?? 'other' }) : { ...data, home: place };
+    const homeId = other ? savedId.current : MAIN_HOME;
     // Coming trips by this person's own flights, which can end later than the trip's.
     const targets = stay
       ? [trip!]
-      : data.trips.filter((t) => isGoing(t, data.meId) && upcomingTrips([tripFor(t, data.meId)], now).length > 0);
+      : data.trips.filter((t) => isGoing(t, data.meId) && upcomingTrips([tripFor(t, data.meId)], now).length > 0 && homeFor(after, tripFor(t, data.meId))?.id === homeId);
     for (const t of targets) {
       const r = timesFor(t, place);
       if (r.changes.length === 0) continue;
@@ -144,13 +170,31 @@ export default function PlaceScreen() {
 
   if (stay && (!trip || (stopId && !stop))) return null;
   const clean = name.trim();
+  // The home this trip starts from isn't where it's going.
+  const start = trip && homeFor(data, tripFor(trip, data.meId));
+  const offers = stay ? mine.filter((p) => p.id !== start?.id) : [];
+  const same = (p: Place) => !!pin && p.lat === pin.lat && p.lng === pin.lng;
+  // A saved place is picked by its name, so it needs one.
+  const unnamed = (other || keep || !!placeKind) && !clean;
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.intro}>
         {stay
           ? `Where everyone on ${trip!.name} is staying. Rides from the airport go here, and it’s shared with everyone going.`
-          : 'Rides home from the airport go here, and rides to the airport start here. It stays on this phone.'}
+          : other
+            ? 'Somewhere you go back to: another home, your parents’ house, a friend’s. Pick it for any trip. It stays on this phone.'
+            : 'Rides home from the airport go here, and rides to the airport start here. It stays on this phone.'}
       </Text>
+      {offers.length > 0 ? (
+        <Section title="Your places">
+          {offers.map((p) => (
+            <Pressable key={p.id} style={styles.saved} onPress={() => useSaved(p)} accessibilityRole="button" accessibilityState={{ selected: same(p) }}>
+              <Text style={[styles.resultName, { flex: 1 }]}>{p.name}</Text>
+              {same(p) ? <Text style={styles.tick}>✓</Text> : null}
+            </Pressable>
+          ))}
+        </Section>
+      ) : null}
       {pin ? (
         <>
           <Section title="Name">
@@ -158,14 +202,27 @@ export default function PlaceScreen() {
               style={styles.input}
               value={name}
               onChangeText={setName}
-              placeholder={stay ? 'e.g. Hotel Lakeview' : 'e.g. Home'}
+              placeholder={stay ? 'e.g. Hotel Lakeview' : other ? 'e.g. London home' : 'e.g. Home'}
               placeholderTextColor={colors.muted}
-              accessibilityLabel={stay ? 'Name of the place' : 'Name for home'}
+              accessibilityLabel={stay || other ? 'Name of the place' : 'Name for home'}
             />
           </Section>
           <Text style={styles.check} onPress={() => Linking.openURL(mapsLink(pin)).catch(() => {})} accessibilityRole="link">
             Pin at {pinLabel(pin)}. Check it on the map ›
           </Text>
+          {other || (stay && !mine.some(same)) ? (
+            <Section>
+              {stay ? <SwitchRow label="Save to your places" hint="To pick it again for another trip" value={keep} onChange={(on) => { setKeep(on); setPlaceKind(on ? 'home' : undefined); }} /> : null}
+              {other || keep ? (
+                <SwitchRow
+                  label="This is one of my homes"
+                  hint="Trips from the airport near it start here"
+                  value={placeKind === 'home'}
+                  onChange={(on) => setPlaceKind(on ? 'home' : 'other')}
+                />
+              ) : null}
+            </Section>
+          ) : null}
         </>
       ) : null}
       <Section title={pin ? 'Somewhere else?' : 'Find it'}>
@@ -203,10 +260,11 @@ export default function PlaceScreen() {
           Look for it in Google Maps ›
         </Text>
       ) : null}
-      <PrimaryButton label="Save" onPress={() => pin && saveWithTimes({ ...pin, ...(clean && { name: clean }) })} disabled={!pin} />
+      <PrimaryButton label="Save" onPress={() => pin && saveWithTimes({ lat: pin.lat, lng: pin.lng, ...(clean && { name: clean }), ...(placeKind && { kind: placeKind }) })} disabled={!pin || unnamed} />
+      {pin && unnamed ? <Text style={styles.help}>Give it a name first, so you can tell your places apart.</Text> : null}
       {saved ? (
         <Text style={styles.remove} onPress={() => save(undefined)} accessibilityRole="button">
-          Remove {stay ? 'the hotel' : 'home'}
+          Remove {stay ? 'from this trip' : other ? 'this place' : 'home'}
         </Text>
       ) : null}
     </ScrollView>
@@ -224,6 +282,8 @@ const styles = StyleSheet.create({
   result: { padding: space.l, minHeight: 48 },
   resultName: { fontSize: 16, color: colors.text, fontWeight: '600' },
   resultAddress: { fontSize: 14, color: colors.muted, marginTop: 2, lineHeight: 20 },
+  saved: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.l, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  tick: { fontSize: 18, color: colors.accent, fontWeight: '700' },
   input: { fontSize: 16, color: colors.text, padding: space.l },
   help: { fontSize: 13, color: colors.muted, lineHeight: 18, marginHorizontal: space.s, marginBottom: space.m },
   problem: { fontSize: 14, color: colors.danger, marginHorizontal: space.s, marginBottom: space.m },

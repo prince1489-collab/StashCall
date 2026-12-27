@@ -69,6 +69,7 @@ export default function RootLayout() {
                 <Stack.Screen name="inbox" options={{ title: 'Booking emails' }} />
                 <Stack.Screen name="driver-message" options={{ title: 'Driver message' }} />
                 <Stack.Screen name="place" options={{ title: 'Pin on the map' }} />
+                <Stack.Screen name="places" options={{ title: 'Your places' }} />
                 <Stack.Screen name="checkin" options={{ title: 'Check in' }} />
                 <Stack.Screen name="join" options={{ headerShown: false }} />
                 <Stack.Screen name="follow" options={{ title: 'Follow a trip' }} />

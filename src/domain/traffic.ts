@@ -1,6 +1,7 @@
 import { airportPoint } from './airportPins';
 import { AIRPORTS } from './airports';
 import { exitMinutes } from './timeline';
+import { stayWords } from './places';
 import type { Place } from './places';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
 import { lastStay, mapStopFlights, stayBefore } from './stops';
@@ -85,7 +86,7 @@ export function drives(plan: Trip, places: { home?: Place; stay?: Place }): Driv
       landed: true,
       planned: f.onwardMinutes ?? f.travelMinutes,
       departure: f.departure,
-      label: which === 'homeLanded' ? 'home' : 'the hotel',
+      label: which === 'homeLanded' ? 'home' : stayWords(to).to,
       zone,
     });
   };
@@ -171,7 +172,7 @@ function landedAlert(d: DriveDue, before: TrafficCheck | undefined, minutes: num
   const had = before && before.departure === d.departure ? before.minutes : undefined;
   if (had !== undefined && Math.abs(minutes - had) < 10) return undefined;
   const there = timeLabel(addMinutes(d.leave, minutes), zone);
-  const where = d.label === 'home' ? 'Home' : 'At the hotel';
+  const where = d.label === 'home' ? 'Home' : `At ${d.label}`;
   return `Traffic to ${d.label}: about ${mins(minutes)} from the airport. ${where} by about ${there}.`;
 }
 
