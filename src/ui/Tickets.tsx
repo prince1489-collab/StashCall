@@ -3,9 +3,12 @@ import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'rea
 
 import { addTickets, removeTicket } from '../domain/tickets';
 import type { Ticket, Trip } from '../domain/types';
+import { NO_FLIGHT_FOR_BUS, saveBuses } from '../share/busTickets';
 import { useAppData } from '../state/AppData';
-import { deletePhoto, pickTicket } from '../storage/photos';
+import { deletePhoto, pickTicketPdfs, pickTickets } from '../storage/photos';
 import { newId } from '../storage/store';
+import { pdfPages } from '../tickets/PdfPages';
+import { readPdfTicket, readTicket, type TicketReading } from '../tickets/readTicket';
 import { PhotoViewer } from './PhotoViewer';
 import { colors, fonts, space } from './theme';
 
@@ -14,16 +17,55 @@ import { colors, fonts, space } from './theme';
  * screen. `compact` hides the add button and the hint, for the Today tab.
  */
 export function Tickets({ trip, compact = false }: { trip: Trip; compact?: boolean }) {
-  const { update } = useAppData();
+  const { data, update, viewTrip } = useAppData();
+  const [reading, setReading] = useState(false);
   const [open, setOpen] = useState<Ticket | null>(null);
   const tickets = trip.tickets ?? [];
   if (compact && tickets.length === 0) return null;
 
-  const add = async () => {
-    const uri = await pickTicket();
-    if (!uri) return;
-    await update((d) => addTickets(d, trip.id, [{ id: newId(), uri, addedAt: new Date().toISOString() }]));
+  const kept = (uris: string[]): Ticket[] => uris.map((uri) => ({ id: newId(), uri, addedAt: new Date().toISOString() }));
+
+  /** Kept straight away, then read: a bus ticket goes into the plan beside its flight. */
+  const keepAndRead = async (tickets: Ticket[], read: () => Promise<TicketReading[]>) => {
+    if (tickets.length > 0) await update((d) => addTickets(d, trip.id, tickets));
+    setReading(true);
+    try {
+      const buses = (await read()).flatMap((r) => r.buses ?? []);
+      if (buses.length > 0 && !(await saveBuses(data, update, buses, [], trip, viewTrip)))
+        Alert.alert('Ticket kept, but not in the plan', NO_FLIGHT_FOR_BUS);
+    } finally {
+      setReading(false);
+    }
   };
+
+  const addPhotos = async () => {
+    const uris = await pickTickets();
+    if (uris.length === 0) return;
+    await keepAndRead(kept(uris), async () => {
+      const out = [];
+      for (const uri of uris) out.push(await readTicket(uri));
+      return out;
+    });
+  };
+
+  const addPdfs = async () => {
+    const paths = await pickTicketPdfs().catch(() => []);
+    if (paths.length === 0) return;
+    const pages: string[] = [];
+    for (const path of paths) pages.push(...(await pdfPages(path)));
+    await keepAndRead(kept(pages), async () => {
+      const out = [];
+      for (const path of paths) out.push(await readPdfTicket(path));
+      return out;
+    });
+  };
+
+  const add = () =>
+    Alert.alert('Add a ticket', 'It opens here without signal. A bus or coach ticket goes into your plan too.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'PDF', onPress: () => void addPdfs() },
+      { text: 'Photos', onPress: () => void addPhotos() },
+    ]);
 
   const remove = (t: Ticket) =>
     Alert.alert('Remove this ticket?', 'The screenshot is deleted from StashCall. Your gallery keeps its copy.', [
@@ -44,8 +86,8 @@ export function Tickets({ trip, compact = false }: { trip: Trip; compact?: boole
       <View style={styles.header}>
         <Text style={styles.title}>Tickets</Text>
         {!compact ? (
-          <Text style={styles.link} onPress={add} accessibilityRole="button">
-            Add
+          <Text style={styles.link} onPress={reading ? undefined : add} accessibilityRole="button">
+            {reading ? 'Reading…' : 'Add'}
           </Text>
         ) : null}
       </View>

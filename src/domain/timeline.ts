@@ -3,6 +3,7 @@ import { addMinutes, dayBefore, timeLabel, zonedToInstant } from './time';
 import { AIRPORTS } from './airports';
 import { journeyCheckIns } from './checkin';
 import { driveMinutes } from './mapDistance';
+import { BUS_EARLY_MINUTES, BUS_REMINDER_MINUTES, BUS_RIDE_MINUTES, busDetail, landingZone, shortStop } from './bus';
 import { stayWords } from './places';
 import type { Place } from './places';
 import { stationCity, stationLabel } from './stations';
@@ -214,8 +215,8 @@ function connectionSteps(f: FlightLeg): TimelineStep[] {
 export function flightSteps(f: FlightLeg, stay?: Place): TimelineStep[] {
   const tz = f.timeZone;
   const takeoff = zonedToInstant(f.departure, tz);
-  const airport = addMinutes(takeoff, -f.bufferMinutes);
-  const leave = addMinutes(airport, -f.travelMinutes);
+  const airport = airportAt(f);
+  const leave = leaveAt(f);
   const leaveCheck = addMinutes(leave, -DEFAULTS.leaveCheckMinutesBefore);
   const wake = addMinutes(leave, -f.getReadyMinutes);
 
@@ -232,16 +233,19 @@ export function flightSteps(f: FlightLeg, stay?: Place): TimelineStep[] {
     }),
     step('leave', 'Leave home', leave, tz, {
       notify: true,
-      ...(f.traffic && { detail: `Traffic: about ${duration(f.traffic.minutes)} to the airport, checked ${timeLabel(new Date(f.traffic.at), tz)}` }),
+      ...(f.busTo && { detail: `For the ${f.busTo.departure.slice(11)} bus${f.busTo.from ? ` from ${f.busTo.from}` : ''}` }),
+      ...(!f.busTo && f.traffic && { detail: `Traffic: about ${duration(f.traffic.minutes)} to the airport, checked ${timeLabel(new Date(f.traffic.at), tz)}` }),
     }),
-    step('airport', 'Arrive at the airport', airport, tz),
+    ...busToSteps(f),
+    step('airport', 'Arrive at the airport', airport, tz, { ...(airport.getTime() > addMinutes(takeoff, -60).getTime() && f.busTo && { detail: 'Tight: less than an hour before take-off' }) }),
     step('takeoff', 'Flight departs', takeoff, tz, {
       estimate: false,
       detail: [f.flightNumber && [f.flightNumber, f.terminal && `from ${f.terminal}`].filter(Boolean).join(' '), liveNote(f)].filter(Boolean).join(' · ') || undefined,
     }),
     ...connectionSteps(f),
     ...checkInSteps(f),
-    step('bookRide', 'Book a ride to the airport', pack, tz, { detail: `Leave at ${timeLabel(leave, tz)}` }),
+    // The bus is the ride.
+    ...(f.busTo ? [] : [step('bookRide', 'Book a ride to the airport', pack, tz, { detail: `Leave at ${timeLabel(leave, tz)}` })]),
     ...landingSteps(f, stay),
   ];
 }
@@ -253,6 +257,38 @@ function checkInSteps(f: FlightLeg): TimelineStep[] {
   );
 }
 
+/** When to be at the airport: when the bus gets there, else the time to spare before take-off. */
+function airportAt(f: FlightLeg): Date {
+  if (f.busTo?.arrives) return zonedToInstant(f.busTo.arrives, f.timeZone);
+  const planned = addMinutes(zonedToInstant(f.departure, f.timeZone), -f.bufferMinutes);
+  // No arrival on the ticket: never before the bus has even left.
+  return f.busTo ? new Date(Math.max(planned.getTime(), zonedToInstant(f.busTo.departure, f.timeZone).getTime())) : planned;
+}
+
+/** When to leave for a flight. A bus leaves when it leaves, however late the flight is. */
+export function leaveAt(f: FlightLeg): Date {
+  if (f.busTo) return addMinutes(zonedToInstant(f.busTo.departure, f.timeZone), -(BUS_EARLY_MINUTES + (f.busTo.rideMinutes ?? BUS_RIDE_MINUTES)));
+  return addMinutes(zonedToInstant(f.departure, f.timeZone), -(f.bufferMinutes + f.travelMinutes));
+}
+
+/** The bus to the airport, as a step of its own. */
+function busToSteps(f: FlightLeg): TimelineStep[] {
+  const b = f.busTo;
+  if (!b) return [];
+  return [step('busTo', 'Bus to the airport leaves', zonedToInstant(b.departure, f.timeZone), f.timeZone, { estimate: false, detail: busDetail(b) })];
+}
+
+/** When you're where you're going after landing: by bus, or by car straight from the airport. */
+export function thereAt(f: FlightLeg): Date | undefined {
+  if (!f.lands) return undefined;
+  const tz = landingZone(f);
+  if (f.bus?.arrives) return addMinutes(zonedToInstant(f.bus.arrives, tz), f.bus.rideMinutes ?? BUS_RIDE_MINUTES);
+  const onward = f.onwardMinutes ?? DEFAULTS.travelMinutes;
+  // No arrival on the bus ticket: about as long as the drive.
+  if (f.bus) return addMinutes(zonedToInstant(f.bus.departure, tz), onward + (f.bus.rideMinutes ?? BUS_RIDE_MINUTES));
+  return addMinutes(zonedToInstant(f.lands, tz), exitMinutes(f) + onward);
+}
+
 /** Landing, then the ride on: "Land in Pantnagar", "At the hotel". */
 function landingSteps(f: FlightLeg, stay?: Place): TimelineStep[] {
   const words = stayWords(stay);
@@ -262,6 +298,32 @@ function landingSteps(f: FlightLeg, stay?: Place): TimelineStep[] {
   const lands = zonedToInstant(f.lands, tz);
   const onward = f.onwardMinutes ?? DEFAULTS.travelMinutes;
   const city = f.destination ? (AIRPORTS[f.destination]?.city ?? f.destination) : undefined;
+  const b = f.bus;
+  if (b) {
+    const departs = zonedToInstant(b.departure, tz);
+    const out = addMinutes(lands, exitMinutes(f));
+    const to = shortStop(b.to);
+    // Through the airport after the bus has gone, or nearly: said where the bus is.
+    const tight = out.getTime() > departs.getTime() ? `Tight: you're out of the airport about ${timeLabel(out, tz)}` : undefined;
+    return [
+      step('land', city ? `Land in ${city}` : 'Land', lands, tz, { estimate: false, detail: `Out of the airport about ${timeLabel(out, tz)}` }),
+      step('bus', to ? `Bus to ${to} leaves` : 'Bus leaves', departs, tz, {
+        estimate: false,
+        notify: true,
+        remindAt: addMinutes(departs, -BUS_REMINDER_MINUTES),
+        detail: [busDetail(b), tight].filter(Boolean).join(' · ') || undefined,
+      }),
+      ...(b.arrives
+        ? [
+            step('busArrive', to ? `Arrive in ${to}` : 'Bus arrives', zonedToInstant(b.arrives, tz), tz, {
+              estimate: false,
+              detail: `${ride}: about ${duration(b.rideMinutes ?? BUS_RIDE_MINUTES)}`,
+            }),
+          ]
+        : []),
+      step('arrive', words.at, thereAt(f)!, tz),
+    ];
+  }
   return [
     step('land', city ? `Land in ${city}` : 'Land', lands, tz, {
       estimate: false,
@@ -322,7 +384,7 @@ export function returnFlightSteps(f: FlightLeg, from?: Place): TimelineStep[] {
     ...map[s.kind],
     // Wake up or get ready, as the flight's own plan said.
     ...(s.kind === 'wake' && { title: s.title }),
-    ...(s.kind === 'land' && s.detail && { detail: s.detail.replace('Ride to the hotel', 'Ride home') }),
+    ...((s.kind === 'land' || s.kind === 'busArrive') && s.detail && { detail: s.detail.replace('Ride to the hotel', 'Ride home') }),
     itemMoment: s.itemMoment ? 'checkout' : undefined,
     home: true,
   }));

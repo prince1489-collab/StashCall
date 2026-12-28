@@ -89,7 +89,7 @@ export function findDates(text: string): Found<Day>[] {
 /** Every time of day like 02:15, 2.15 pm or 14h30, in text order, as "HH:mm". */
 export function findTimes(text: string): Found<string>[] {
   const out: Found<string>[] = [];
-  for (const m of text.matchAll(/\b([01]?\d|2[0-3])[:.h]([0-5]\d)\b(?:\s*([ap])\.?\s?m\b\.?)?/gi)) {
+  for (const m of text.matchAll(/\b([01]?\d|2[0-3])[:.h]([0-5]\d)(?:\b|(?=[ap]m\b))(?:\s*([ap])\.?\s?m\b\.?)?/gi)) {
     let h = Number(m[1]);
     const ampm = m[3]?.toLowerCase();
     if (ampm === 'p' && h < 12) h += 12;

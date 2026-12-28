@@ -5,7 +5,7 @@ import { DEFAULTS } from './defaults';
 import { tripFor } from './people';
 import { planJourneys } from './stops';
 import { addMinutes, dayBefore, zonedToInstant } from './time';
-import { exitMinutes } from './timeline';
+import { thereAt } from './timeline';
 
 /**
  * Travel-day updates shared with the family: "Left for the airport",
@@ -58,10 +58,9 @@ export function showStatus(trip: Trip, people: Person[], now: Date): boolean {
   return plans.some((plan) =>
     planJourneys(plan).some(({ leg }) => {
       const departs = zonedToInstant(leg.departure, leg.timeZone);
-      const zone = (leg.destination && AIRPORTS[leg.destination]?.timeZone) || leg.timeZone;
       // Without a landing time, allow for the longest flights.
       const arrives = leg.lands
-        ? addMinutes(zonedToInstant(leg.lands, zone), exitMinutes(leg) + (leg.onwardMinutes ?? DEFAULTS.travelMinutes))
+        ? thereAt(leg)!
         : addMinutes(departs, 18 * 60);
       const from = zonedToInstant(`${dayBefore(leg.departure)}T00:00`, leg.timeZone);
       return t >= from.getTime() && t <= addMinutes(arrives, AFTER_ARRIVING_HOURS * 60).getTime();

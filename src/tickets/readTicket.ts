@@ -1,6 +1,8 @@
 import { File, Paths } from 'expo-file-system';
 
+import { parseBusText } from '../domain/bus';
 import { parseTicketText, type TicketDetails } from '../domain/ticketParse';
+import type { BusLeg } from '../domain/types';
 import { pdfText } from './pdfText';
 
 type Extractor = { isSupported: boolean; extractTextFromImage: (path: string) => Promise<string[]> };
@@ -46,8 +48,16 @@ export interface TicketReading {
   text?: string;
   /** Read from a PDF's own text rather than a picture. */
   pdf?: boolean;
+  /** The buses on it, when it's a bus or coach ticket: never read as a flight. */
+  buses?: BusLeg[];
   /** Read by the AI helper, after StashCall's own rules found nothing. */
   ai?: boolean;
+}
+
+/** What a booking's text says: buses on a coach ticket, else a flight or hotel. */
+export function readText(blocks: string[]): Pick<TicketReading, 'details' | 'buses'> {
+  const buses = parseBusText(blocks.join('\n'));
+  return buses.length > 0 ? { details: {}, buses } : { details: parseTicketText(blocks) };
 }
 
 /**
@@ -63,7 +73,7 @@ export async function readTicket(uri: string): Promise<TicketReading> {
   for (let attempt = 0; ; attempt++) {
     try {
       const blocks = await ocr.extractTextFromImage(path);
-      return { details: parseTicketText(blocks), blocks: blocks.length, text: blocks.join('\n\n') };
+      return { ...readText(blocks), blocks: blocks.length, text: blocks.join('\n\n') };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (/download|unavailable/i.test(message) && attempt < 12) {
@@ -96,7 +106,7 @@ export async function readPdfTicket(path: string): Promise<TicketReading> {
     const bytes = await new File(path.includes('://') ? path : `file://${path}`).bytes();
     const pages = pdfText(bytes);
     if (pages.length === 0) return { details: {}, blocks: 0, error: 'no text', pdf: true };
-    return { details: parseTicketText(pages), blocks: pages.length, text: pages.join('\n\n'), pdf: true };
+    return { ...readText(pages), blocks: pages.length, text: pages.join('\n\n'), pdf: true };
   } catch (e) {
     return { details: {}, blocks: 0, error: e instanceof Error ? e.message : String(e), pdf: true };
   }
