@@ -114,19 +114,30 @@ export default function PlaceScreen() {
     else setFound(places);
   };
 
-  /** Drive times from this pin, for one trip as it is now. */
-  const timesFor = (t: Trip, place: Place, drive?: Drive) =>
-    stay ? withStayTimes(t, place, stopId, drive) : withHomeTimes(t, data.meId, place, data.owners, drive);
+  /** The stays on a trip that are at the saved place being changed: undefined for the first, else the stop's id. */
+  const staysHere = (t: Trip): (string | undefined)[] => {
+    const here = (p: Place | undefined) => other && !!saved && !!p?.kind && p.lat === saved.lat && p.lng === saved.lng;
+    return [...(here(t.stay) ? [undefined] : []), ...(t.stops ?? []).filter((s) => here(s.stay)).map((s) => s.id)];
+  };
+  /** Drive times from this pin, for one trip as it is now: as where it stays, the home it starts from, or both. */
+  const timesFor = (t: Trip, place: Place, drive?: Drive, startsHere = true) => {
+    if (stay) return withStayTimes(t, place, stopId, drive);
+    const start = startsHere ? withHomeTimes(t, data.meId, place, data.owners, drive) : { trip: t, changes: [] };
+    return staysHere(t).reduce((r, at) => {
+      const next = withStayTimes(r.trip, place, at, drive);
+      return { trip: next.trip, changes: [...r.changes, ...next.changes] };
+    }, start);
+  };
   /** The trip with this pin as its hotel's: the first stay's, or the stop's. */
   const withPin = (t: Trip, place: Place | undefined): Trip =>
     stopId ? { ...t, stops: t.stops?.map((s) => (s.id === stopId ? { ...s, stay: place } : s)) } : { ...t, stay: place };
 
-  const save = async (place: Place | undefined, timedIds?: Set<string>, drive?: Drive) => {
+  const save = async (place: Place | undefined, timedIds?: Set<string>, drive?: Drive, startIds?: Set<string>) => {
     await update((d) => {
       // Worked out again on each trip as it is now, so changes synced from
       // another phone while the question was open aren't undone.
       const trips = d.trips.map((t) => {
-        const base = place && timedIds?.has(t.id) ? timesFor(t, place, drive).trip : t;
+        const base = place && timedIds?.has(t.id) ? timesFor(t, place, drive, startIds?.has(t.id)).trip : t;
         return stay && t.id === tripId ? withPin(base, place) : base;
       });
       const next = { ...d, trips };
@@ -149,16 +160,18 @@ export default function PlaceScreen() {
     // Another home only moves the trips that start from it.
     const after = other ? putPlace(data, { ...place, id: savedId.current, name: place.name!, kind: place.kind ?? 'other' }) : { ...data, home: place };
     const homeId = other ? savedId.current : MAIN_HOME;
+    const startsAt = (t: Trip) => homeFor(after, tripFor(t, data.meId))?.id === homeId;
     // Coming trips by this person's own flights, which can end later than the trip's.
     const targets = stay
       ? [trip!]
-      : data.trips.filter((t) => isGoing(t, data.meId) && upcomingTrips([tripFor(t, data.meId)], now).length > 0 && homeFor(after, tripFor(t, data.meId))?.id === homeId);
+      : data.trips.filter((t) => isGoing(t, data.meId) && upcomingTrips([tripFor(t, data.meId)], now).length > 0 && (startsAt(t) || staysHere(t).length > 0));
+    const startIds = new Set(stay ? [] : targets.filter(startsAt).map((t) => t.id));
     // By road where that can be looked up: a map estimate is rough on a long drive.
     setTiming(true);
-    const road = await roadDrives((drive) => targets.forEach((t) => timesFor(t, place, drive)), fetchDriveSoon);
+    const road = await roadDrives((drive) => targets.forEach((t) => timesFor(t, place, drive, startIds.has(t.id))), fetchDriveSoon);
     setTiming(false);
     for (const t of targets) {
-      const r = timesFor(t, place, road.drive);
+      const r = timesFor(t, place, road.drive, startIds.has(t.id));
       if (r.changes.length === 0) continue;
       timedIds.add(t.id);
       for (const c of r.changes) if (!changes.some((x) => x.airport === c.airport)) changes.push(c);
@@ -169,7 +182,7 @@ export default function PlaceScreen() {
       `${describeChanges(changes, formatMinutes)}\n\n${driveSource(road)} Your plan moves to match, and you can still change them under Edit trip.`,
       [
         { text: 'Keep my times', style: 'cancel', onPress: () => save(place) },
-        { text: 'Use them', onPress: () => save(place, timedIds, road.drive) },
+        { text: 'Use them', onPress: () => save(place, timedIds, road.drive, startIds) },
       ],
     );
   };
