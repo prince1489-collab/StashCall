@@ -1,6 +1,7 @@
 import { COUNTRIES } from './countries';
+import { zonedToInstant } from './time';
 import { buildTimeline } from './timeline';
-import type { Trip } from './types';
+import type { FlightLeg, Trip } from './types';
 
 /** When a trip's plan starts and ends: its first and last step. Undefined for a trip with no times yet. */
 export function tripSpan(trip: Trip): { start: Date; end: Date } | undefined {
@@ -81,6 +82,16 @@ export function autoTripName(flight: Trip['flight'], cityOf: (code: string) => s
   const city = cityOf(flight.destination);
   if (!city) return undefined;
   return `${city} in ${MONTH_LONG[Number(flight.departure.slice(5, 7)) - 1]}`;
+}
+
+/**
+ * The flight a new trip is named after: the way there, unless it has already
+ * flown and only the flight home is left. "Udaipur in September" says
+ * nothing about a flight to Mumbai on 10 January.
+ */
+export function namingLeg(flight: FlightLeg, returnFlight: FlightLeg | undefined, now: Date): FlightLeg {
+  const left = (f: FlightLeg) => zonedToInstant(f.departure, f.timeZone).getTime() <= now.getTime();
+  return returnFlight && left(flight) && !left(returnFlight) ? returnFlight : flight;
 }
 
 /**

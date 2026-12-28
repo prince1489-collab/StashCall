@@ -12,7 +12,7 @@ import { draftFromTicket, joinLegs, flightLeg, isReturnOf, withHotelCheckout, wi
 import { lookupFlight } from '../../live/api';
 import { describeTicket, hasTripDetails, isFlightNumber, type FlightDetails, type TicketDetails } from '../../domain/ticketParse';
 import { buildTimeline, defaultFlight, exitMinutes } from '../../domain/timeline';
-import { autoTripName, isAutoName } from '../../domain/trips';
+import { autoTripName, isAutoName, namingLeg } from '../../domain/trips';
 import { journeyFlights, namedOn, sortJourneys } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
 import { countryName } from '../../domain/countries';
@@ -386,9 +386,11 @@ export default function EditTrip() {
   useEffect(() => {
     if (personMode || nameTouched.current || !hasFlight) return;
     const country = entryCountries.length > 0 ? countryName(entryCountries[0]) : undefined;
-    const auto = autoTripName(flight, cityOf) || (country && isSet(blanks, 'flight') ? `${country} in ${monthOf(flight.departure)}` : undefined);
+    // A trip already saved keeps its name once it's under way.
+    const leg = !existing && hasReturn && isSet(blanks, 'returnFlight') ? namingLeg(flight, returnFlight, new Date()) : flight;
+    const auto = autoTripName(leg, cityOf) || (country && isSet(blanks, 'flight') ? `${country} in ${monthOf(flight.departure)}` : undefined);
     if (auto) setName(auto);
-  }, [personMode, hasFlight, flight, entryCountries, blanks]);
+  }, [personMode, hasFlight, flight, hasReturn, returnFlight, entryCountries, blanks]);
 
   // Picking someone else shows their flights, except a leg read from the
   // screenshot, which is what the user is assigning to them.
