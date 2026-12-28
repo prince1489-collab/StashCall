@@ -27,7 +27,7 @@ export function OldEstimates() {
     });
     if (wanted.length === 0) return;
     roadDrives((drive) => wanted.forEach(([a, b]) => drive(a, b)), fetchDriveSoon)
-      .then((road) => update((d) => replaceOldEstimates(d, (a, b, way) => (way === 'onward' || road.looked === road.asked ? road.drive(a, b) : undefined))))
+      .then((road) => update((d) => replaceOldEstimates(d, (a, b, way) => (way === 'onward' ? road.drive(a, b) : road.byRoad(a, b)))))
       .catch(() => {});
   }, [ready, data, update]);
   return null;
