@@ -4,11 +4,12 @@ import { AIRPORTS } from '../domain/airports';
 import { airportPoint, terminalPin } from '../domain/airportPins';
 import { driverMessage, pickupDue, pickupText, pickupUpdate, rideFrom, rideTo, smsUrl, uberUrl, whatsappUrl } from '../domain/rides';
 import type { Places, Ride } from '../domain/rides';
+import { busDetail, shortStop } from '../domain/bus';
 import { stayWords } from '../domain/places';
 import type { Place } from '../domain/places';
 import { addMinutes, timeLabel, zonedToInstant } from '../domain/time';
 import { exitMinutes } from '../domain/timeline';
-import type { FlightLeg, TimelineStep } from '../domain/types';
+import type { BusLeg, FlightLeg, TimelineStep } from '../domain/types';
 import { useAppData } from '../state/AppData';
 import { useNow } from '../hooks/useNow';
 import { colors, fonts, space } from './theme';
@@ -115,6 +116,22 @@ function TellPickup({ f, bookedLands, dark, group }: { f: FlightLeg; bookedLands
   );
 }
 
+/** A bus to or from the airport: its times where the ride buttons would be. */
+function BusRow({ bus, label, dark }: { bus: BusLeg; label: string; dark: boolean }) {
+  const detail = busDetail(bus);
+  return (
+    <View style={[styles.row, dark && styles.rowDark]}>
+      <View style={styles.what}>
+        <Text style={[styles.label, dark && styles.onNavy]}>{label}</Text>
+        <Text style={[styles.time, dark && styles.onNavyMuted]}>
+          {[bus.departure.slice(11), bus.arrives?.slice(11)].filter(Boolean).join(' → ')}
+          {detail ? ` · ${detail}` : ''}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /** Both rides for a journey: to the departure airport, and on from where it lands. */
 export function JourneyRides({
   f,
@@ -153,11 +170,17 @@ export function JourneyRides({
   }
   return (
     <View>
-      {start && f.airport && !airportPoint(f.airport, f.terminal) ? (
+      {start && f.airport && !f.busTo && !airportPoint(f.airport, f.terminal) ? (
         <Text style={[styles.hint, dark && styles.onNavyMuted]}>No live traffic for this airport yet, so allow a bit extra.</Text>
       ) : null}
-      <RideLinks label="Ride to the airport" ride={to} dropoff={to.to} pin={terminalPin(f.airport, f.terminal)} pickup={start} dark={dark} />
-      {from ? (
+      {f.busTo ? (
+        <BusRow bus={f.busTo} label="Bus to the airport" dark={dark} />
+      ) : (
+        <RideLinks label="Ride to the airport" ride={to} dropoff={to.to} pin={terminalPin(f.airport, f.terminal)} pickup={start} dark={dark} />
+      )}
+      {f.bus ? (
+        <BusRow bus={f.bus} label={f.bus.to ? `Bus to ${shortStop(f.bus.to)}` : 'Bus from the airport'} dark={dark} />
+      ) : from ? (
         <RideLinks
           label={home ? 'Ride home' : stayWords(end).ride}
           ride={from}
@@ -170,7 +193,8 @@ export function JourneyRides({
       ) : (
         <Text style={[styles.hint, dark && styles.onNavyMuted]}>Add when you land (Edit) to plan the ride from the airport.</Text>
       )}
-      <TellPickup f={f} bookedLands={bookedLands} dark={dark} group={group} />
+      {/* Nobody is collecting someone who's on a bus. */}
+      {f.bus ? null : <TellPickup f={f} bookedLands={bookedLands} dark={dark} group={group} />}
     </View>
   );
 }

@@ -1,6 +1,6 @@
 import { airportPoint } from './airportPins';
 import { AIRPORTS } from './airports';
-import { exitMinutes } from './timeline';
+import { exitMinutes, leaveAt } from './timeline';
 import { stayWords } from './places';
 import type { Place } from './places';
 import { addMinutes, timeLabel, zonedToInstant } from './time';
@@ -51,17 +51,13 @@ export interface DriveDue {
 
 const MIN = 60000;
 
-/** When the plan says to leave for this flight. */
-export function leaveAt(f: FlightLeg): Date {
-  return addMinutes(zonedToInstant(f.departure, f.timeZone), -(f.bufferMinutes + f.travelMinutes));
-}
-
 /** The drives to the airport on this person's plan that have a pin at each end. */
 export function drives(plan: Trip, places: { home?: Place; stay?: Place }): DriveDue[] {
   const out: DriveDue[] = [];
   const add = (f: FlightLeg | undefined, from: Place | undefined, which: 'out' | 'home' | `stop:${string}`) => {
     const to = f && airportPoint(f.airport, f.terminal);
-    if (!f || !from || !to) return;
+    // A bus goes when it goes: no drive to check.
+    if (!f || !from || !to || f.busTo) return;
     out.push({
       key: `${plan.id}:${which}`,
       from: { lat: from.lat, lng: from.lng },
@@ -76,7 +72,7 @@ export function drives(plan: Trip, places: { home?: Place; stay?: Place }): Driv
   // After landing: from the arrival airport to the hotel, or home.
   const on = (f: FlightLeg | undefined, to: Place | undefined, which: 'outLanded' | 'homeLanded' | `stopLanded:${string}`) => {
     const from = f?.lands ? airportPoint(f.destination) : undefined;
-    if (!f?.lands || !to || !from) return;
+    if (!f?.lands || !to || !from || f.bus) return;
     const zone = (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone;
     out.push({
       key: `${plan.id}:${which}`,
@@ -131,12 +127,12 @@ export function withTraffic(plan: Trip, traffic: Record<string, TrafficCheck> | 
   if (!traffic) return plan;
   const apply = (f: FlightLeg | undefined, which: 'out' | 'home' | `stop:${string}`): FlightLeg | undefined => {
     const t = f && traffic[`${plan.id}:${which}`];
-    if (!f || !t || t.departure !== f.departure || now.getTime() - new Date(t.at).getTime() > STALE) return f;
+    if (!f || !t || f.busTo || t.departure !== f.departure || now.getTime() - new Date(t.at).getTime() > STALE) return f;
     return { ...f, travelMinutes: Math.max(f.travelMinutes, t.minutes), traffic: { minutes: t.minutes, at: t.at } };
   };
   const landed = (f: FlightLeg | undefined, which: 'outLanded' | 'homeLanded' | `stopLanded:${string}`): FlightLeg | undefined => {
     const t = f && traffic[`${plan.id}:${which}`];
-    if (!f || !t || t.departure !== f.departure || now.getTime() - new Date(t.at).getTime() > STALE) return f;
+    if (!f || !t || f.bus || t.departure !== f.departure || now.getTime() - new Date(t.at).getTime() > STALE) return f;
     return { ...f, onwardMinutes: t.minutes, onwardTraffic: { minutes: t.minutes, at: t.at } };
   };
   return {

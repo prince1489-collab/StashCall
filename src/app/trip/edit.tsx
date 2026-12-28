@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { DEFAULTS, withChildrenTime } from '../../domain/defaults';
+import { addBuses, describeBus, keepFittingBuses } from '../../domain/bus';
 import { BLANK, chosen, fillZones, isSet, missing, type Blank, type Blanks } from '../../domain/tripDraft';
 import { lastDrive } from '../../domain/afterTrip';
 import { savedItems } from '../../domain/household';
@@ -21,13 +22,13 @@ import { WhoGoing } from '../../ui/WhoGoing';
 import { newTripGoing } from '../../domain/groups';
 import { stayWords } from '../../domain/places';
 import type { Place } from '../../domain/places';
-import type { FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
+import type { BusLeg, FlightLeg, HotelCheckout, Stop, Ticket, Trip } from '../../domain/types';
 import { defaultTrain } from '../../domain/trains';
 import { blankStop, checkoutStop, stopName, withReadStops, zoneCity } from '../../domain/stops';
 import { deletePhoto, pickTicketPdfs, pickTickets } from '../../storage/photos';
 import { pdfPages } from '../../tickets/PdfPages';
 import { newId } from '../../storage/store';
-import { readPdfTicket, readProblem, readTicket, warmReader } from '../../tickets/readTicket';
+import { readPdfTicket, readProblem, readTicket, warmReader, type TicketReading } from '../../tickets/readTicket';
 import { noteChecked, noteReading } from '../../reports/reports';
 import { savedTimes } from '../../reports/summary';
 import { removeEmailById } from '../../inbox/api';
@@ -55,6 +56,7 @@ import {
 } from '../../ui/Form';
 import { Timeline } from '../../ui/Timeline';
 import { colors, space } from '../../ui/theme';
+import { BusFields } from '../../ui/BusFields';
 import { TrainFields } from '../../ui/TrainFields';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -78,6 +80,8 @@ type Params = {
   inboxId?: string;
   /** "1" when StashCall's AI helper read the booking. */
   ai?: string;
+  /** Buses read from tickets that came with this booking. */
+  buses?: string;
 };
 
 function fromJson<T>(s?: string): T | undefined {
@@ -513,6 +517,14 @@ export default function EditTrip() {
     setNamedPerson(named.length === 1 && named[0].id !== personId ? { id: named[0].id, name: named[0].name } : null);
   };
 
+  /** Flights and hotels fill in the form; buses join the flights they go with. */
+  const applyReadings = (readings: TicketReading[]) => {
+    const buses = readings.flatMap((r) => r.buses ?? []);
+    const others = readings.filter((r) => !r.buses?.length);
+    if (others.length > 0) applyTickets(others.map((r) => r.details), others.map(readProblem).find(Boolean));
+    if (buses.length > 0) setReadBuses(buses);
+  };
+
   const fillFromScreenshot = async () => {
     const uris = await pickTickets();
     if (uris.length === 0) return;
@@ -522,10 +534,7 @@ export default function EditTrip() {
       const readings = [];
       for (const uri of uris) readings.push(await readTicket(uri));
       noteReading('form', readings);
-      applyTickets(
-        readings.map((r) => r.details),
-        readings.map(readProblem).find(Boolean),
-      );
+      applyReadings(readings);
       const text = readings.map((r) => r.text).filter(Boolean).join('\n\n—\n\n');
       setReadText(text || null);
       setShowText(false);
@@ -534,6 +543,38 @@ export default function EditTrip() {
       setReading(false);
     }
   };
+
+  /**
+   * Buses read from tickets, put on the flight each goes with. Done on the
+   * next render, once flights read at the same time are in the form.
+   */
+  const [readBuses, setReadBuses] = useState<BusLeg[]>(() => fromJson<BusLeg[]>(params.buses) ?? []);
+  useEffect(() => {
+    if (readBuses.length === 0) return;
+    setReadBuses([]);
+    const form: Trip = {
+      id: 'form',
+      name: '',
+      itemIds: [],
+      ticked: {},
+      createdAt: '',
+      flight: hasFlight && isSet(blanks, 'flight') ? flight : undefined,
+      returnFlight: hasReturn && isSet(blanks, 'returnFlight') ? returnFlight : undefined,
+      stops,
+    };
+    const { trips, added: joined, left } = addBuses([form], undefined, readBuses);
+    if (joined.length > 0) {
+      const [t] = trips;
+      if (t.flight) setFlight(t.flight);
+      if (t.returnFlight) setReturnFlight(t.returnFlight);
+      if (t.stops) setStops(t.stops);
+    }
+    const said = [
+      joined.length > 0 && `Added the ${joined.map((j) => describeBus(j.bus)).join(' and the ')}.`,
+      left.length > 0 && `The ${left.map(describeBus).join(' and the ')} doesn't fit a flight here: check the flight's date and landing time.`,
+    ].filter(Boolean);
+    setReadNote((n) => [joined.length > 0 && /couldn|nothing|no /i.test(n ?? '') ? undefined : n, ...said].filter(Boolean).join(' '));
+  }, [readBuses]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // What's really been filled in, with each place's time zone worked out from
   // its airport or the place before it.
@@ -551,10 +592,7 @@ export default function EditTrip() {
       if (gone.current) return pages.forEach((t) => deletePhoto(t.uri));
       setAdded((a) => [...a, ...pages]);
       keptNothing.current = true;
-      applyTickets(
-        readings.map((r) => r.details),
-        readings.map(readProblem).find(Boolean),
-      );
+      applyReadings(readings);
       const text = readings.map((r) => r.text).filter(Boolean).join('\n\n—\n\n');
       setReadText(text || null);
       setShowText(false);
@@ -574,17 +612,17 @@ export default function EditTrip() {
 
   const draft = fillZones(
     {
-      flight: hasFlight && isSet(blanks, 'flight') ? flight : undefined,
+      flight: hasFlight && isSet(blanks, 'flight') ? keepFittingBuses(flight) : undefined,
       checkout: hasCheckout && isSet(blanks, 'checkout') ? checkout : undefined,
       stops:
         stops.length > 0
           ? stops.map((s) => ({
               ...s,
-              flight: isSet(blanks, `${s.id}:flight`) ? s.flight : undefined,
+              flight: isSet(blanks, `${s.id}:flight`) ? keepFittingBuses(s.flight) : undefined,
               checkout: isSet(blanks, `${s.id}:checkout`) ? s.checkout : undefined,
             }))
           : undefined,
-      returnFlight: hasReturn && isSet(blanks, 'returnFlight') ? returnFlight : undefined,
+      returnFlight: hasReturn && isSet(blanks, 'returnFlight') ? keepFittingBuses(returnFlight) : undefined,
     },
     entryCountries,
   );
@@ -912,6 +950,7 @@ export default function EditTrip() {
                 onChange={(packTime) => setF({ packTime })}
               />
             </FoldedRows>
+            {isSet(blanks, 'flight') ? <BusTo leg={flight} from="home" onChange={setF} /> : null}
             {isSet(blanks, 'flight') ? <Landing leg={flight} place="hotel" stay={existing?.stay} onChange={setF} /> : null}
           </>
         ) : null}
@@ -1017,6 +1056,7 @@ export default function EditTrip() {
                 min={30}
               />
             </FoldedRows>
+            {isSet(blanks, 'returnFlight') ? <BusTo leg={returnFlight} from="where you stay" onChange={setR} /> : null}
             {isSet(blanks, 'returnFlight') ? <Landing leg={returnFlight} place="home" onChange={setR} /> : null}
           </>
         ) : null}
@@ -1300,6 +1340,7 @@ function StopCard({
               min={30}
             />
           </FoldedRows>
+          {isSet(blanks, flightKey) ? <BusTo leg={f} from="where you stay" onChange={setF} /> : null}
           {isSet(blanks, flightKey) ? <Landing leg={f} place="hotel" onChange={setF} /> : null}
         </>
       ) : null}
@@ -1508,6 +1549,11 @@ const styles = StyleSheet.create({
   delete: { color: colors.danger, textAlign: 'center', fontSize: 16, marginTop: space.xl, padding: space.s },
 });
 
+/** The bus that gets you to a flight, if that's how you're going. */
+function BusTo({ leg, from, onChange }: { leg: FlightLeg; from: string; onChange: (patch: Partial<FlightLeg>) => void }) {
+  return <BusFields bus={leg.busTo} way="to" start={addLocalMinutes(leg.departure, -(leg.bufferMinutes + 120))} endLabel={from} onChange={(busTo) => onChange({ busTo })} />;
+}
+
 /**
  * When the journey lands, and how long from that airport to the hotel or
  * home: plans the ride from the airport. Optional; a ticket fills it in
@@ -1542,13 +1588,22 @@ function Landing({ leg, place, stay, onChange }: { leg: FlightLeg; place: 'hotel
         onChange={(exitMinutes) => onChange({ exitMinutes })}
         min={15}
       />
-      <MinutesStepper
-        label={place === 'home' ? 'Airport to home' : stay?.kind || stay?.name ? `Airport to ${stayWords(stay).to}` : 'Airport to hotel'}
-        value={leg.onwardMinutes ?? DEFAULTS.travelMinutes}
-        onChange={(onwardMinutes) => onChange({ onwardMinutes })}
-        min={15}
+      {leg.bus ? null : (
+        <MinutesStepper
+          label={place === 'home' ? 'Airport to home' : stay?.kind || stay?.name ? `Airport to ${stayWords(stay).to}` : 'Airport to hotel'}
+          value={leg.onwardMinutes ?? DEFAULTS.travelMinutes}
+          onChange={(onwardMinutes) => onChange({ onwardMinutes })}
+          min={15}
+        />
+      )}
+      <BusFields
+        bus={leg.bus}
+        way="from"
+        start={addLocalMinutes(leg.lands, exitMinutes(leg) + 30)}
+        endLabel={place === 'hotel' ? stayWords(stay).to : 'home'}
+        onChange={(bus) => onChange({ bus })}
       />
-      <Text style={styles.addLanding} onPress={() => onChange({ lands: undefined, onwardMinutes: undefined, exitMinutes: undefined })} accessibilityRole="button">
+      <Text style={styles.addLanding} onPress={() => onChange({ lands: undefined, onwardMinutes: undefined, exitMinutes: undefined, bus: undefined })} accessibilityRole="button">
         Remove landing time
       </Text>
     </>
@@ -1559,8 +1614,8 @@ function Landing({ leg, place, stay, onChange }: { leg: FlightLeg; place: 'hotel
 function timingSummary(f: FlightLeg, full = false): string {
   return (
     [
-      `${formatMinutes(f.travelMinutes)} to the airport`,
-      `there ${formatMinutes(f.bufferMinutes)} early`,
+      f.busTo ? `${f.busTo.departure.slice(11)} bus to the airport` : `${formatMinutes(f.travelMinutes)} to the airport`,
+      f.busTo ? undefined : `there ${formatMinutes(f.bufferMinutes)} early`,
       full ? `${formatMinutes(f.getReadyMinutes)} to get ready` : undefined,
       full ? `pack at ${f.packTime}` : undefined,
     ]

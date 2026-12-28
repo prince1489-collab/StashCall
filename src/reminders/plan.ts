@@ -313,6 +313,8 @@ function textFor(step: TimelineStep, steps: TimelineStep[], items: string[]): { 
         body: leaveBody(takeoff, step, step.train ? 'Your train' : 'Your flight'),
       };
     }
+    case 'bus':
+      return { title: `${step.title.replace(/ leaves$/, '')} at ${step.localTime}`, body: step.detail ? `${step.detail}.` : 'Head to the bus stop in good time.' };
     case 'connection':
     case 'returnConnection':
     case 'stopConnection':

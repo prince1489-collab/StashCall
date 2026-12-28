@@ -273,7 +273,7 @@ export function stepAction(
   if (s.kind === 'checkin') return s.link ? { label: 'Check in', url: s.link } : undefined;
   if (s.kind === 'leave' || s.kind === 'returnLeave' || s.kind === 'stopLeave') {
     const f = journey.f;
-    return f?.airport ? { label: 'Check traffic', url: trafficUrl(f.airport, f.terminal) } : undefined;
+    return f?.airport && !f.busTo ? { label: 'Check traffic', url: trafficUrl(f.airport, f.terminal) } : undefined;
   }
   if (s.kind === 'bookRide') {
     // Each journey's own booking step and leave time, even on the same day.
@@ -285,7 +285,8 @@ export function stepAction(
   }
   if (s.kind === 'land') {
     const f = journey.f;
-    if (!f) return undefined;
+    // On a bus from here, there's no driver to tell.
+    if (!f || f.bus) return undefined;
     const pickup = addMinutes(s.at, exitMinutes(f));
     const ride = rideFrom(f, { day: day(pickup, s.timeZone), time: timeLabel(pickup, s.timeZone) }, journey.toHome ? 'home' : 'hotel', journey.to);
     return ride ? { label: 'Message a driver', url: whatsappUrl(driverMessage(ride, templates?.fromAirport, true)) } : undefined;

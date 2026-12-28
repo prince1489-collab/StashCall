@@ -2,6 +2,7 @@ import { flightLeg, joinLegs } from './ticketDraft';
 import type { FlightDetails, TicketDetails } from './ticketParse';
 import { AIRPORTS } from './airports';
 import { addMinutes, zonedToInstant } from './time';
+import { thereAt } from './timeline';
 import type { FlightLeg, LiveChecked, Person } from './types';
 
 /** One flight on a journey, for listing: "07:00 6E 2134 BOM → DEL from T1". */
@@ -132,6 +133,8 @@ export function namedOn(text: string | undefined, people: Person[]): Person[] {
  * time, three hours after its last flight leaves.
  */
 export function journeyOver(f: FlightLeg, now: Date): boolean {
+  // On a bus from the airport, it's over when that gets there.
+  if (f.lands && f.bus) return now.getTime() > thereAt(f)!.getTime();
   const end = f.lands
     ? addMinutes(zonedToInstant(f.lands, (f.destination && AIRPORTS[f.destination]?.timeZone) || f.timeZone), 60)
     : (() => {

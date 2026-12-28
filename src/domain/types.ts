@@ -122,6 +122,10 @@ export interface FlightLeg {
   onwardMinutes?: number;
   /** Landing to being out of the airport with the bags. Unset: 30 min, or 75 min from abroad. */
   exitMinutes?: number;
+  /** The bus or coach on from the airport after landing, instead of a car. */
+  bus?: BusLeg;
+  /** The bus or coach that gets you to the airport for this flight. */
+  busTo?: BusLeg;
   /** Shown only, never saved: minutes this flight is running late, from live flight status. */
   late?: number;
   /** Shown only, never saved: the live status word, like "Cancelled" or "Landed". */
@@ -134,6 +138,26 @@ export interface FlightLeg {
   onwardTraffic?: { minutes: number; at: string };
   /** Shown only, never saved: the terminal the journey's last flight lands at, from live status. */
   arrivalTerminal?: string;
+}
+
+/**
+ * A bus or coach to or from an airport. Its times are on the clock of the
+ * airport it serves. No booking reference: flights are shared with whoever
+ * follows a trip, and the ticket itself is kept with the trip's tickets.
+ */
+export interface BusLeg {
+  departure: LocalDateTime;
+  arrives?: LocalDateTime;
+  /** The stops, as on the ticket: "Heathrow Airport T5", "Solihull, Station Approach". */
+  from?: string;
+  to?: string;
+  /** "National Express". */
+  operator?: string;
+  /** "777". */
+  service?: string;
+  seat?: string;
+  /** Between its stop and where you're staying or live. Unset: 15 min. */
+  rideMinutes?: number;
 }
 
 /** A connecting flight: Delhi → Pantnagar after Udaipur → Delhi. */
@@ -385,6 +409,9 @@ export type StepKind =
   | 'checkin'
   | 'bookRide'
   | 'land'
+  | 'busTo'
+  | 'bus'
+  | 'busArrive'
   | 'midLand'
   | 'arrive'
   | 'stayIn'

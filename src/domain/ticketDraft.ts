@@ -89,6 +89,8 @@ export function withLookup(leg: FlightLeg, d: FlightDetails): FlightLeg {
     packTime: leg.packTime,
     bufferMinutes: wasDefault ? next.bufferMinutes : leg.bufferMinutes,
     ...(leg.onwardMinutes !== undefined && next.lands && { onwardMinutes: leg.onwardMinutes }),
+    ...(leg.bus && next.lands && { bus: leg.bus }),
+    ...(leg.busTo && { busTo: leg.busTo }),
     // A time out of the airport set by hand stays.
     ...(leg.exitMinutes !== undefined && { exitMinutes: leg.exitMinutes }),
     // A connecting journey keeps its later flights, final airport and landing:
@@ -219,6 +221,8 @@ export function joinLegs(had: FlightLeg | null | undefined, read: FlightLeg): Fl
     // airport-to-hotel time stays.
     lands: Math.max(...departures(second)) >= Math.max(...departures(first)) ? (second.lands ?? (same ? had.lands : undefined)) : first.lands,
     onwardMinutes: had.onwardMinutes ?? read.onwardMinutes,
+    ...((had.bus ?? read.bus) && { bus: had.bus ?? read.bus }),
+    ...((had.busTo ?? read.busTo) && { busTo: had.busTo ?? read.busTo }),
   };
 }
 

@@ -9,7 +9,9 @@ import { buildTimeline } from '../domain/timeline';
 import type { Ticket, Trip } from '../domain/types';
 import type { AppData } from '../storage/store';
 import { readProblem, type TicketReading } from '../tickets/readTicket';
+import { deletePhoto } from '../storage/photos';
 import { formatLocalDate } from '../ui/Form';
+import { NO_FLIGHT_FOR_BUS, saveBuses } from './busTickets';
 import { noteReading } from '../reports/reports';
 
 /** True when the booking is about the trip we already have. */
@@ -54,8 +56,9 @@ export async function routeBooking(
   const { data, currentTrip, update, viewTrip } = ctx;
   noteReading(inboxId ? 'email' : 'share', readings);
   // Read by the AI helper: the trip form says so, so the person checks it closely.
+  const buses = readings.flatMap((r) => r.buses ?? []);
   const byAI = readings.some((r) => r.ai && hasTripDetails(r.details));
-  const from = { ...(inboxId && { inboxId }), ...(byAI && { ai: '1' }) };
+  const from = { ...(inboxId && { inboxId }), ...(byAI && { ai: '1' }), ...(buses.length > 0 && { buses: JSON.stringify(buses) }) };
   // Read them all: the trip form sorts several bookings into the way there
   // and the way home. The first one with a flight or stay decides where they go.
   const all = readings.map((r) => r.details).filter(hasTripDetails);
@@ -63,6 +66,22 @@ export async function routeBooking(
   const problem = all.length > 0 ? undefined : readings.map(readProblem).find(Boolean);
   const text = readings.map((r) => r.text).filter(Boolean).join('\n\n—\n\n') || undefined;
   const detailsParam = JSON.stringify(all.length > 1 ? all : details);
+
+  // A bus or coach ticket goes into the plan beside the flight it's for.
+  if (buses.length > 0 && all.length === 0) {
+    const tripId = await saveBuses(data, update, buses, tickets, currentTrip, viewTrip);
+    if (tripId) {
+      viewTrip(tripId);
+      router.navigate('/trip');
+      return 'saved';
+    }
+    // Kept with the trip being looked at, if there is one, so it's still there to show the driver.
+    const keep = !inboxId && currentTrip && tickets.length > 0;
+    if (keep) await update((d) => addTickets(d, currentTrip.id, tickets));
+    else if (!inboxId) for (const t of tickets) deletePhoto(t.uri);
+    Alert.alert('No flight for that bus', `${NO_FLIGHT_FOR_BUS}${keep ? `\n\nThe ticket is kept with ${currentTrip.name}.` : ''}`);
+    return 'nothing';
+  }
 
   // An email with nothing in it to use: say so, and keep it.
   if (inboxId && all.length === 0) {

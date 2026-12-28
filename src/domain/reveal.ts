@@ -48,8 +48,9 @@ export function reveal(trip: Pick<Trip, 'flight' | 'returnFlight' | 'stops'>, st
     day: instantToZoned(leave.at, leave.timeZone),
     rows: [
       { time: at(['takeoff', 'stopTakeoff', 'returnTakeoff']), label: city ? `Take-off from ${city}` : 'Take-off' },
-      { time: at(['airport', 'stopAirport', 'returnAirport']), label: 'At the airport', why: `${span(leg.bufferMinutes)} early` },
-      { time: leave.localTime, label: 'Leave', why: `${span(leg.travelMinutes)} to get there` },
+      { time: at(['airport', 'stopAirport', 'returnAirport']), label: 'At the airport', ...(!leg.busTo && { why: `${span(leg.bufferMinutes)} early` }) },
+      ...(leg.busTo ? [{ time: leg.busTo.departure.slice(11), label: 'Bus to the airport' }] : []),
+      { time: leave.localTime, label: 'Leave', why: leg.busTo ? 'time to get to the stop, and 15 min there' : `${span(leg.travelMinutes)} to get there` },
       {
         time: at(['wake', 'stopWake', 'returnWake']),
         label: 'Get ready',
