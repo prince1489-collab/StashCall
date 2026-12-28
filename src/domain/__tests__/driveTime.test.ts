@@ -51,6 +51,9 @@ describe('drive times from the map', () => {
     expect(road.looked).toBe(road.asked);
     expect(withStayTimes(trip, hotel, undefined, road.drive).trip.flight?.onwardMinutes).toBe(120);
     expect(withStayTimes(trip, hotel, undefined, (await roadDrives((d) => withStayTimes(trip, hotel, undefined, d), async () => 3700)).drive).trip.flight?.onwardMinutes).toBe(75);
+    // Only a drive that was looked up has a time by road: not one that wasn't asked for, or failed.
+    const some = await roadDrives((d) => { d(hotel, home); d(home, hotel); }, async (from) => (from === hotel ? 6900 : undefined));
+    expect([some.byRoad(hotel, home), some.byRoad(home, hotel), some.byRoad(home, home)]).toEqual([120, undefined, undefined]);
     const offline = await roadDrives((d) => withStayTimes(trip, hotel, undefined, d), async () => undefined);
     expect(offline.looked).toBe(0);
     expect(driveSource(offline)).toMatch(/Estimated/);

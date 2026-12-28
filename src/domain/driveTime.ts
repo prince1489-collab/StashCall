@@ -20,14 +20,15 @@ const pairKey = (a: Point, b: Point) => `${a.lat},${a.lng}>${b.lat},${b.lng}`;
 
 /**
  * Drive times by road where they can be looked up, and the map's estimate
- * where they can't (offline, or the service is down). `plan` is run once to
+ * where they can't (offline, or the service is down). `byRoad` is the looked-up time
+ * only, undefined for any other drive. `plan` is run once to
  * see which drives it asks for. `looked` counts how many came from the road
  * service. They're rounded up to the next quarter hour, like the estimate.
  */
 export async function roadDrives(
   plan: (drive: Drive) => void,
   seconds: (from: Point, to: Point) => Promise<number | undefined>,
-): Promise<{ drive: Drive; looked: number; asked: number }> {
+): Promise<{ drive: Drive; byRoad: (from: Point, to: Point) => number | undefined; looked: number; asked: number }> {
   const pairs = new Map<string, [Point, Point]>();
   plan((a, b) => {
     pairs.set(pairKey(a, b), [a, b]);
@@ -40,7 +41,8 @@ export async function roadDrives(
       if (s) known.set(key, Math.max(15, Math.ceil(s / 60 / 15) * 15));
     }),
   );
-  return { drive: (a, b) => known.get(pairKey(a, b)) ?? driveMinutes(a, b), looked: known.size, asked: pairs.size };
+  const byRoad = (a: Point, b: Point) => known.get(pairKey(a, b));
+  return { drive: (a, b) => byRoad(a, b) ?? driveMinutes(a, b), byRoad, looked: known.size, asked: pairs.size };
 }
 
 /** Where the offered drive times come from, said under them. */

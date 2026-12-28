@@ -10,6 +10,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { NotificationActions } from '../reminders/NotificationActions';
 import { LiveWatcher } from '../live/LiveWatcher';
+import { OldEstimates } from '../live/OldEstimates';
 import { PdfPageRenderer } from '../tickets/PdfPages';
 import { RemindersProvider } from '../reminders/Reminders';
 import { configureNotifications } from '../reminders/schedule';
@@ -48,6 +49,7 @@ export default function RootLayout() {
               <ShareInbox />
               <PdfPageRenderer />
               <LiveWatcher />
+              <OldEstimates />
               <LandingFiller />
               <StatusBar style="dark" />
               <Stack
