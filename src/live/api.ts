@@ -64,6 +64,11 @@ export async function fetchDrive(from: { lat: number; lng: number }, to: { lat: 
   return r?.found && typeof r.seconds === 'number' && r.seconds > 0 ? r.seconds : undefined;
 }
 
+/** The same for planning ahead, giving up after a few seconds so nobody waits on a bad signal. */
+export function fetchDriveSoon(from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<number | undefined> {
+  return Promise.race([fetchDrive(from, to), new Promise<undefined>((done) => setTimeout(() => done(undefined), 6000))]);
+}
+
 export interface FoundPlace {
   name: string;
   address: string;

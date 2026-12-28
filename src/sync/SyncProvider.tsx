@@ -1,14 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 
 import { useAppData } from '../state/AppData';
 import { ensureSignedIn, SHARING_SET_UP, supabase } from './client';
-import { linkThisPhone } from '../domain/people';
+import { afterRemoval, fillPerson, keepTripsAsTheyAre, parseDoor, readyToJoin } from '../domain/door';
+import type { FamilyDoor } from '../domain/door';
+import { linkThisPhone, showsTrip, updatePerson } from '../domain/people';
 import { newStatuses } from '../domain/status';
 import { mergeDuplicateItems } from '../domain/household';
 import { notifyFamily } from '../reminders/schedule';
+import { newId } from '../storage/store';
 import { confirmBackupCode, rememberMe, restoreWithCode, sendBackupCode, sendRestoreCode } from './backup';
 import { applyRemote, changesToPush, markPushed } from './records';
 import type { SyncRow, SyncState } from './records';
@@ -24,6 +28,19 @@ interface Stored {
   lastPull?: string;
   /** Ticket screenshots the household's storage has. */
   tickets?: string[];
+  /** Asked to join a family, and waiting for a yes. */
+  asked?: AskedToJoin;
+  /** Requests to join this phone has already announced. */
+  announced?: string[];
+}
+
+/** A request this phone made to join a family. */
+export interface AskedToJoin {
+  householdId: string;
+  code: string;
+  name: string;
+  /** The family said no. */
+  declined?: boolean;
 }
 
 const KEY = 'stashcall:sync';
@@ -38,8 +55,20 @@ interface SyncContext {
   householdId?: string;
   /** Starts a household from this phone's data. Returns the invite code. */
   create: () => Promise<string>;
-  /** Joins with an invite code. False when the code is wrong. */
-  join: (code: string) => Promise<boolean>;
+  /** Asks to join with an invite code. False when the code is wrong. Someone in the family has to say yes. */
+  join: (code: string, name: string) => Promise<boolean>;
+  /** The request this phone is waiting on, if any. */
+  asked?: AskedToJoin;
+  /** Looks whether the family has answered. */
+  checkAnswer: () => Promise<void>;
+  /** Takes the request back, or clears one that was declined. */
+  cancelJoin: () => Promise<void>;
+  /** The family's phones and who is asking to join. Unset until the server has said. */
+  door?: FamilyDoor;
+  /** Says yes or no to someone asking. `personId` is who they are on the family's list; unset when they're new to it. */
+  answer: (requestId: string, ok: boolean, personId?: string) => Promise<void>;
+  /** Takes a phone out of the family. */
+  removePhone: (user: string) => Promise<void>;
   /** Stops sharing on this phone. Its data stays on the phone. */
   leave: () => Promise<void>;
   syncNow: () => Promise<void>;
@@ -62,6 +91,8 @@ const PUSH_DELAY_MS = 1500;
 /** A ticket the other phone hasn't finished uploading: look again this often, this many times. */
 const TICKET_RETRY_MS = 20_000;
 const TICKET_RETRIES = 15;
+/** Waiting for a yes: look this often while the app is open. */
+const ANSWER_CHECK_MS = 15_000;
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { data, ready, update } = useAppData();
@@ -69,6 +100,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<SyncStatus>(SHARING_SET_UP ? 'off' : 'not-set-up');
   const [backupEmail, setBackupEmail] = useState<string | undefined>();
+  const [door, setDoor] = useState<FamilyDoor | undefined>();
   const storedRef = useRef(stored);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -97,6 +129,41 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoaded(true));
   }, []);
 
+  /**
+   * Who is in the family, who is asking, and whether this phone still is.
+   * False when it has been taken out, and has stopped sharing.
+   */
+  const checkDoor = useCallback(
+    async (sb: SupabaseClient, householdId: string, stillHere: () => boolean): Promise<boolean> => {
+      const { data: raw, error } = await sb.rpc('family_door', { h: householdId });
+      // No signal, or a server without approvals yet: carry on sharing as before.
+      if (error || !stillHere()) return true;
+      if (raw === null) {
+        epoch.current += 1;
+        await save(EMPTY);
+        setDoor(undefined);
+        setStatus('off');
+        await update(afterRemoval);
+        Alert.alert('Your phone was taken out of the family', 'Your own trips are still here. Ask them for a new invite code if you want to join again.');
+        return false;
+      }
+      const d = parseDoor(raw);
+      if (!d) return true;
+      setDoor(d);
+      const s = storedRef.current;
+      const fresh = d.asking.filter((r) => !s.announced?.includes(r.id));
+      const announced = d.asking.map((r) => r.id);
+      if (announced.join() !== (s.announced ?? []).join() || (d.code && d.code !== s.inviteCode)) {
+        await save({ ...s, inviteCode: d.code ?? s.inviteCode, announced });
+      }
+      for (const r of fresh) notifyFamily(`${r.name} wants to join your family`, 'Open StashCall to approve or decline.').catch(() => {});
+      const meId = dataRef.current.meId;
+      if (meId && d.phones.some((p) => p.me && p.person !== meId)) await sb.rpc('this_is_me', { h: householdId, person: meId });
+      return true;
+    },
+    [save, update],
+  );
+
   /** Pull what changed on the server, then send what changed here. */
   const runOnce = useCallback(async () => {
     const sb = supabase();
@@ -107,6 +174,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     setStatus('syncing');
     try {
       await ensureSignedIn(sb);
+      if (!(await checkDoor(sb, s.householdId, stillHere))) return;
       // Merge duplicates here first: another phone may already have merged
       // them and sent a deletion, and this phone's photo of the copy it
       // dropped must move to the one kept before that deletion is applied.
@@ -128,7 +196,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           await update((d) => {
             const r = applyRemote(d, state, rows as SyncRow[]);
             state = r.state;
-            told = newStatuses(d.owners, r.data.owners, r.data.meId, new Date());
+            // Only about trips this phone's person is on, or planned for someone.
+            told = newStatuses(d.owners, r.data.owners.filter((p) => showsTrip(r.data, p.status?.tripId)), r.data.meId, new Date());
             return r.data;
           });
           for (const t of told) notifyFamily(t).catch(() => {});
@@ -188,7 +257,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       // No signal, or the server is unreachable: try again on the next change or when the app opens.
       setStatus('offline');
     }
-  }, [save, update]);
+  }, [checkDoor, save, update]);
 
   const syncNowRef = useRef<(() => Promise<void>) | null>(null);
   const syncNow = useCallback(async () => {
@@ -231,12 +300,18 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       .channel(`household:${stored.householdId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'records', filter: `household_id=eq.${stored.householdId}` }, () => void syncNow())
       .subscribe();
+    // On its own channel: a server without approvals yet refuses it, and the trips must keep coming.
+    const asking = sb
+      .channel(`asking:${stored.householdId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'join_requests', filter: `household_id=eq.${stored.householdId}` }, () => void syncNow())
+      .subscribe();
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') void syncNow();
     });
     return () => {
       sub.remove();
       void sb.removeChannel(channel);
+      void sb.removeChannel(asking);
     };
   }, [stored.householdId, syncNow]);
 
@@ -277,22 +352,119 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return invite_code;
   }, [save, syncNow]);
 
+  /** The family said yes: this phone's person and trips go in, and the family's come here. */
+  const enter = useCallback(
+    async (householdId: string, code: string, name: string, person: string | undefined) => {
+      const before = dataRef.current.owners.find((p) => p.id === dataRef.current.meId);
+      const id = newId();
+      await update((d) => readyToJoin(d, name, person, id));
+      await save({ householdId, inviteCode: code, state: {} });
+      await syncNow();
+      if (person && before) await update((d) => fillPerson(d, person, before));
+    },
+    [save, syncNow, update],
+  );
+
   const join = useCallback(
-    async (code: string) => {
+    async (code: string, name: string) => {
       const sb = supabase();
       if (!sb) throw new Error('Sharing is not set up in this build.');
       await ensureSignedIn(sb);
-      const { data: id, error } = await sb.rpc('join_household', { code });
+      const { data: r, error } = await sb.rpc('request_join', { code, who: name });
       if (error) throw error;
-      if (!id) return false;
-      // Who this phone belongs to is chosen from the household's people, not
-      // from anyone made here before joining.
-      await update((d) => ({ ...d, meId: undefined }));
-      await save({ householdId: id as string, inviteCode: code.trim().toUpperCase(), state: {} });
-      await syncNow();
+      const answer = r as { status?: string; household?: string; person?: string | null } | null;
+      if (!answer?.household) return false;
+      const tidy = code.trim().toUpperCase();
+      if (answer.status === 'joined') await enter(answer.household, tidy, name, answer.person ?? undefined);
+      else await save({ ...storedRef.current, asked: { householdId: answer.household, code: tidy, name } });
       return true;
     },
-    [save, syncNow, update],
+    [enter, save],
+  );
+
+  const checking = useRef(false);
+  const checkAnswer = useCallback(async () => {
+    const sb = supabase();
+    const asked = storedRef.current.asked;
+    // One look at a time, or a yes could be acted on twice.
+    if (!sb || !asked || asked.declined || checking.current) return;
+    checking.current = true;
+    try {
+      await ensureSignedIn(sb);
+      const { data: r, error } = await sb.rpc('join_answer', { h: asked.householdId });
+      if (error || storedRef.current.asked !== asked) return;
+      const answer = r as { status?: string; person?: string | null; code?: string } | null;
+      if (answer?.status === 'joined') {
+        await enter(asked.householdId, answer.code ?? asked.code, asked.name, answer.person ?? undefined);
+        notifyFamily("You've joined the family", 'Open StashCall to see the trips you are on.').catch(() => {});
+      } else if (answer?.status === 'declined' || answer?.status === 'gone') {
+        await save({ ...storedRef.current, asked: { ...asked, declined: true } });
+      }
+    } catch {
+      // No signal: looked for again shortly.
+    } finally {
+      checking.current = false;
+    }
+  }, [enter, save]);
+
+  const cancelJoin = useCallback(async () => {
+    const asked = storedRef.current.asked;
+    if (!asked) return;
+    await save({ ...storedRef.current, asked: undefined });
+    const sb = supabase();
+    // A declined request stays on the server as answered.
+    if (sb && !asked.declined) await sb.rpc('cancel_join', { h: asked.householdId });
+  }, [save]);
+
+  // Waiting for a yes: look now, whenever the app opens, and every so often while it's open.
+  const waiting = !!stored.asked && !stored.asked.declined;
+  useEffect(() => {
+    if (!loaded || !ready || !waiting) return;
+    void checkAnswer();
+    const timer = setInterval(() => void checkAnswer(), ANSWER_CHECK_MS);
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') void checkAnswer();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [loaded, ready, waiting, checkAnswer]);
+
+  const answer = useCallback(
+    async (requestId: string, ok: boolean, personId?: string) => {
+      const sb = supabase();
+      if (!sb) return;
+      await ensureSignedIn(sb);
+      if (ok && !personId) {
+        // Sent before they come in, so joining doesn't put them on every trip.
+        await update(keepTripsAsTheyAre);
+        await syncNow();
+      }
+      const { data: done, error } = await sb.rpc('answer_join', { request: requestId, ok, person: personId ?? null });
+      if (error) throw error;
+      setDoor((d) => d && { ...d, asking: d.asking.filter((r) => r.id !== requestId) });
+      await syncNow();
+      if (!done) throw new Error('That request was already answered, or taken back.');
+    },
+    [syncNow, update],
+  );
+
+  const removePhone = useCallback(
+    async (user: string) => {
+      const sb = supabase();
+      const id = storedRef.current.householdId;
+      if (!sb || !id) return;
+      await ensureSignedIn(sb);
+      const person = door?.phones.find((p) => p.user === user)?.person;
+      const another = door?.phones.some((p) => p.user !== user && p.person === person);
+      const { error } = await sb.rpc('remove_phone', { h: id, phone: user });
+      if (error) throw error;
+      // They no longer have a phone here, so the others cover their things again.
+      if (person && !another) await update((d) => updatePerson(d, person, { ownPhone: undefined }));
+      await syncNow();
+    },
+    [door, syncNow, update],
   );
 
   const leave = useCallback(async () => {
@@ -300,6 +472,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     const id = storedRef.current.householdId;
     epoch.current += 1;
     await save(EMPTY);
+    setDoor(undefined);
     setStatus(SHARING_SET_UP ? 'off' : 'not-set-up');
     if (sb && id) {
       const { data: session } = await sb.auth.getSession();
@@ -355,6 +528,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       householdId: stored.householdId,
       create,
       join,
+      asked: stored.asked,
+      checkAnswer,
+      cancelJoin,
+      door: stored.householdId ? door : undefined,
+      answer,
+      removePhone,
       leave,
       syncNow,
       backupEmail,
@@ -363,7 +542,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       sendRestoreCode: startRestore,
       restore,
     }),
-    [status, stored.householdId, stored.inviteCode, create, join, leave, syncNow, backupEmail, startBackup, confirmBackup, startRestore, restore],
+    [status, stored.householdId, stored.inviteCode, stored.asked, door, create, join, checkAnswer, cancelJoin, answer, removePhone, leave, syncNow, backupEmail, startBackup, confirmBackup, startRestore, restore],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

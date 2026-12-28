@@ -51,9 +51,9 @@ describe('saved places', () => {
     const plain = buildTimeline({ ...toLondon, stay: { lat: 51.5, lng: -0.3, name: 'Home', kind: 'home' } });
     expect(plain.find((s) => s.kind === 'land')?.detail).toMatch(/^Ride home: about/);
     expect(plain.find((s) => s.kind === 'arrive')?.title).toBe('Home');
-    // A hotel's pin changes nothing.
+    // A hotel goes by its name too.
     const hotel = buildTimeline({ ...toLondon, stay: { lat: 51.5, lng: -0.3, name: 'Hotel Lakeview' } });
-    expect(hotel.find((s) => s.kind === 'arrive')?.title).toBe('At the hotel');
+    expect(hotel.find((s) => s.kind === 'arrive')?.title).toBe('At Hotel Lakeview');
   });
 
   it('has no room to check when leaving a home', () => {

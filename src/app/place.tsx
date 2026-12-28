@@ -2,9 +2,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { describeChanges, withHomeTimes, withStayTimes } from '../domain/driveTime';
-import type { DriveChange } from '../domain/driveTime';
-import { isGoing, tripFor } from '../domain/people';
+import { describeChanges, driveSource, roadDrives, withHomeTimes, withStayTimes } from '../domain/driveTime';
+import type { Drive, DriveChange } from '../domain/driveTime';
+import { isGoing, myTrips, tripFor } from '../domain/people';
 import { upcomingTrips } from '../domain/trips';
 import type { Trip } from '../domain/types';
 import { isShortMapsLink, mapsLink, parsePin, pinLabel } from '../domain/places';
@@ -13,7 +13,7 @@ import { MAIN_HOME, dropPlace, homeFor, putPlace, savedPlaces } from '../domain/
 import type { SavedPlace } from '../domain/savedPlaces';
 import { airportPoint } from '../domain/airportPins';
 import { stayAirport } from '../domain/stops';
-import { findPlaces } from '../live/api';
+import { fetchDriveSoon, findPlaces } from '../live/api';
 import type { FoundPlace } from '../live/api';
 import { useAppData } from '../state/AppData';
 import { newId } from '../storage/store';
@@ -48,6 +48,7 @@ export default function PlaceScreen() {
   const [found, setFound] = useState<FoundPlace[]>([]);
   const [problem, setProblem] = useState<string>();
   const [looking, setLooking] = useState(false);
+  const [timing, setTiming] = useState(false);
   // What the last lookup was for: a slow answer for older text is dropped.
   const latest = useRef('');
   const savedId = useRef(id ?? newId());
@@ -103,7 +104,7 @@ export default function PlaceScreen() {
     setLooking(true);
     setProblem(undefined);
     // Near the trip's airport first: there are many Grand Hotels.
-    const next = trip ?? upcomingTrips(data.trips, new Date())[0];
+    const next = trip ?? upcomingTrips(myTrips(data), new Date())[0];
     const code = stay ? (trip && stayAirport(trip, stopId ? (trip.stops ?? []).findIndex((s) => s.id === stopId) : -1)) : next?.flight?.airport;
     const places = await findPlaces(q, airportPoint(code));
     if (latest.current !== text) return;
@@ -114,17 +115,18 @@ export default function PlaceScreen() {
   };
 
   /** Drive times from this pin, for one trip as it is now. */
-  const timesFor = (t: Trip, place: Place) => (stay ? withStayTimes(t, place, stopId) : withHomeTimes(t, data.meId, place, data.owners));
+  const timesFor = (t: Trip, place: Place, drive?: Drive) =>
+    stay ? withStayTimes(t, place, stopId, drive) : withHomeTimes(t, data.meId, place, data.owners, drive);
   /** The trip with this pin as its hotel's: the first stay's, or the stop's. */
   const withPin = (t: Trip, place: Place | undefined): Trip =>
     stopId ? { ...t, stops: t.stops?.map((s) => (s.id === stopId ? { ...s, stay: place } : s)) } : { ...t, stay: place };
 
-  const save = async (place: Place | undefined, timedIds?: Set<string>) => {
+  const save = async (place: Place | undefined, timedIds?: Set<string>, drive?: Drive) => {
     await update((d) => {
       // Worked out again on each trip as it is now, so changes synced from
       // another phone while the question was open aren't undone.
       const trips = d.trips.map((t) => {
-        const base = place && timedIds?.has(t.id) ? timesFor(t, place).trip : t;
+        const base = place && timedIds?.has(t.id) ? timesFor(t, place, drive).trip : t;
         return stay && t.id === tripId ? withPin(base, place) : base;
       });
       const next = { ...d, trips };
@@ -140,7 +142,7 @@ export default function PlaceScreen() {
    * its airports for everyone on the trip, or home to the airports on this
    * person's coming trips.
    */
-  const saveWithTimes = (place: Place) => {
+  const saveWithTimes = async (place: Place) => {
     const timedIds = new Set<string>();
     const changes: DriveChange[] = [];
     const now = new Date();
@@ -151,8 +153,12 @@ export default function PlaceScreen() {
     const targets = stay
       ? [trip!]
       : data.trips.filter((t) => isGoing(t, data.meId) && upcomingTrips([tripFor(t, data.meId)], now).length > 0 && homeFor(after, tripFor(t, data.meId))?.id === homeId);
+    // By road where that can be looked up: a map estimate is rough on a long drive.
+    setTiming(true);
+    const road = await roadDrives((drive) => targets.forEach((t) => timesFor(t, place, drive)), fetchDriveSoon);
+    setTiming(false);
     for (const t of targets) {
-      const r = timesFor(t, place);
+      const r = timesFor(t, place, road.drive);
       if (r.changes.length === 0) continue;
       timedIds.add(t.id);
       for (const c of r.changes) if (!changes.some((x) => x.airport === c.airport)) changes.push(c);
@@ -160,10 +166,10 @@ export default function PlaceScreen() {
     if (changes.length === 0) return save(place);
     Alert.alert(
       'Use these drive times?',
-      `${describeChanges(changes, formatMinutes)}\n\nWorked out from the map, without traffic. Your plan moves to match, and you can still change them under Edit trip.`,
+      `${describeChanges(changes, formatMinutes)}\n\n${driveSource(road)} Your plan moves to match, and you can still change them under Edit trip.`,
       [
         { text: 'Keep my times', style: 'cancel', onPress: () => save(place) },
-        { text: 'Use them', onPress: () => save(place, timedIds) },
+        { text: 'Use them', onPress: () => save(place, timedIds, road.drive) },
       ],
     );
   };
@@ -260,7 +266,7 @@ export default function PlaceScreen() {
           Look for it in Google Maps ›
         </Text>
       ) : null}
-      <PrimaryButton label="Save" onPress={() => pin && saveWithTimes({ lat: pin.lat, lng: pin.lng, ...(clean && { name: clean }), ...(placeKind && { kind: placeKind }) })} disabled={!pin || unnamed} />
+      <PrimaryButton label={timing ? 'Checking the drive…' : 'Save'} onPress={() => pin && void saveWithTimes({ lat: pin.lat, lng: pin.lng, ...(clean && { name: clean }), ...(placeKind && { kind: placeKind }) })} disabled={!pin || unnamed || timing} />
       {pin && unnamed ? <Text style={styles.help}>Give it a name first, so you can tell your places apart.</Text> : null}
       {saved ? (
         <Text style={styles.remove} onPress={() => save(undefined)} accessibilityRole="button">

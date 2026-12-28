@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import type { Trip } from '../domain/types';
 import { removeTrip } from '../domain/household';
 import { livePlan } from '../domain/live';
-import { isGoing, tripFor } from '../domain/people';
+import { myTrips, notePlanned, tripFor } from '../domain/people';
 import { withTraffic } from '../domain/traffic';
 import { nextTrip } from '../domain/trips';
 import { deleteAllPhotos, deletePhoto } from '../storage/photos';
@@ -76,10 +76,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!current.current.trips.some((t) => t.id === trip.id)) setViewId(trip.id);
       return update((d) => {
         const exists = d.trips.some((t) => t.id === trip.id);
-        return {
-          ...d,
-          trips: exists ? d.trips.map((t) => (t.id === trip.id ? trip : t)) : [trip, ...d.trips],
-        };
+        return notePlanned({ ...d, trips: exists ? d.trips.map((t) => (t.id === trip.id ? trip : t)) : [trip, ...d.trips] }, trip.id);
       });
     },
     [update],
@@ -105,10 +102,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppDataContext>(() => {
     // Judged as this phone's person travels, so their own later flight keeps a trip coming.
-    const mine = nextTrip(data.trips.filter((t) => isGoing(t, data.meId)).map((t) => tripFor(t, data.meId)), new Date(clock));
+    const own = myTrips(data);
+    const mine = nextTrip(own.map((t) => tripFor(t, data.meId)), new Date(clock));
     const coming = mine && data.trips.find((t) => t.id === mine.id);
-    // Someone else's trip still opens on the Trip tab when it's the only one.
-    const current = data.trips.find((t) => t.id === viewId) ?? coming ?? (data.trips.length === 1 ? data.trips[0] : undefined);
+    const current = data.trips.find((t) => t.id === viewId) ?? coming ?? (own.length === 1 ? own[0] : undefined);
     return {
       data,
       ready,

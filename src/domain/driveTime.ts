@@ -11,6 +11,44 @@ export interface DriveChange {
   minutes: number;
 }
 
+type Point = { lat: number; lng: number };
+
+/** Minutes to drive from one point to another. */
+export type Drive = (from: Point, to: Point) => number;
+
+const pairKey = (a: Point, b: Point) => `${a.lat},${a.lng}>${b.lat},${b.lng}`;
+
+/**
+ * Drive times by road where they can be looked up, and the map's estimate
+ * where they can't (offline, or the service is down). `plan` is run once to
+ * see which drives it asks for. `looked` counts how many came from the road
+ * service. They're rounded up to the next quarter hour, like the estimate.
+ */
+export async function roadDrives(
+  plan: (drive: Drive) => void,
+  seconds: (from: Point, to: Point) => Promise<number | undefined>,
+): Promise<{ drive: Drive; looked: number; asked: number }> {
+  const pairs = new Map<string, [Point, Point]>();
+  plan((a, b) => {
+    pairs.set(pairKey(a, b), [a, b]);
+    return driveMinutes(a, b);
+  });
+  const known = new Map<string, number>();
+  await Promise.all(
+    [...pairs].map(async ([key, [a, b]]) => {
+      const s = await seconds(a, b).catch(() => undefined);
+      if (s) known.set(key, Math.max(15, Math.ceil(s / 60 / 15) * 15));
+    }),
+  );
+  return { drive: (a, b) => known.get(pairKey(a, b)) ?? driveMinutes(a, b), looked: known.size, asked: pairs.size };
+}
+
+/** Where the offered drive times come from, said under them. */
+export function driveSource(r: { looked: number; asked: number }): string {
+  if (r.looked === 0) return 'Estimated from the map, without traffic.';
+  return r.looked === r.asked ? 'By road, with traffic as it is now.' : 'By road with traffic as it is now, or estimated from the map where that could not be looked up.';
+}
+
 type Leg = FlightLeg | null | undefined;
 
 /**
@@ -19,7 +57,7 @@ type Leg = FlightLeg | null | undefined;
  * On a multi-stop trip, `stopId` names the stop whose hotel this is: the
  * flight there lands for it, and the next flight on (or home) leaves from it.
  */
-export function withStayTimes(trip: Trip, stay: Place, stopId?: string): { trip: Trip; changes: DriveChange[] } {
+export function withStayTimes(trip: Trip, stay: Place, stopId?: string, drive: Drive = driveMinutes): { trip: Trip; changes: DriveChange[] } {
   const changes: DriveChange[] = [];
   const note = (code: string, minutes: number) => {
     if (!changes.some((c) => c.airport === code)) changes.push({ airport: code, minutes });
@@ -27,14 +65,14 @@ export function withStayTimes(trip: Trip, stay: Place, stopId?: string): { trip:
   const there = <T extends Leg>(f: T): T => {
     const p = f && airportPoint(f.destination);
     if (!f || !p) return f;
-    const minutes = driveMinutes(p, stay);
+    const minutes = drive(p, stay);
     note(f.destination!, minutes);
     return { ...f, onwardMinutes: minutes };
   };
   const back = <T extends Leg>(f: T): T => {
     const p = f && airportPoint(f.airport, f.terminal);
     if (!f || !p) return f;
-    const minutes = driveMinutes(stay, p);
+    const minutes = drive(stay, p);
     note(f.airport!, minutes);
     return { ...f, travelMinutes: minutes };
   };
@@ -69,7 +107,7 @@ export function withStayTimes(trip: Trip, stay: Place, stopId?: string): { trip:
  * the trip's flights keep reaching them; otherwise as their own copy, so
  * someone else's day doesn't move to fit this home.
  */
-export function withHomeTimes(trip: Trip, meId: string | undefined, home: Place, people: Person[] = []): { trip: Trip; changes: DriveChange[] } {
+export function withHomeTimes(trip: Trip, meId: string | undefined, home: Place, people: Person[] = [], drive: Drive = driveMinutes): { trip: Trip; changes: DriveChange[] } {
   const changes: DriveChange[] = [];
   const note = (code: string, minutes: number) => {
     if (!changes.some((c) => c.airport === code)) changes.push({ airport: code, minutes });
@@ -77,14 +115,14 @@ export function withHomeTimes(trip: Trip, meId: string | undefined, home: Place,
   const out = (f: FlightLeg): FlightLeg | undefined => {
     const p = airportPoint(f.airport, f.terminal);
     if (!p) return undefined;
-    const minutes = driveMinutes(home, p);
+    const minutes = drive(home, p);
     note(f.airport!, minutes);
     return { ...f, travelMinutes: minutes };
   };
   const inbound = (f: FlightLeg): FlightLeg | undefined => {
     const p = airportPoint(f.destination);
     if (!p) return undefined;
-    const minutes = driveMinutes(p, home);
+    const minutes = drive(p, home);
     note(f.destination!, minutes);
     return { ...f, onwardMinutes: minutes };
   };
