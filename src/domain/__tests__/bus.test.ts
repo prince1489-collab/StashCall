@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { addBuses, busFit, keepFittingBuses, looksLikeBusTicket, parseBusText } from '../bus';
+import { addBuses, airportsAt, busFit, keepFittingBuses, looksLikeBusTicket, parseBusText } from '../bus';
 import { journeyOver } from '../journeys';
 import { buildTimeline, leaveAt } from '../timeline';
 import { drives, withTraffic } from '../traffic';
@@ -99,6 +99,26 @@ describe('a bus in the plan', () => {
     ]);
     expect(left).toEqual([]);
     expect(busFit(trip, undefined, { ...buses[0], departure: '2027-02-22T09:30', arrives: '2027-02-22T12:10' })).toBeUndefined();
+  });
+
+  it('stays off a flight at a different airport', () => {
+    expect(busFit({ ...trip, flight: leg({ destination: 'DEL' }) }, undefined, buses[0])).toBeUndefined();
+    expect(busFit({ ...trip, flight: leg({ destination: 'LGW' }) }, undefined, buses[0])).toBeUndefined();
+    expect(busFit({ ...trip, returnFlight: { ...home, airport: 'BHX' } }, undefined, buses[1])).toBeUndefined();
+    // Nothing to compare: the times decide.
+    expect(busFit({ ...trip, flight: leg({ destination: undefined }) }, undefined, buses[0])).toMatchObject({ way: 'from' });
+    expect(busFit(trip, undefined, { ...buses[0], from: 'Hatton Cross' })).toMatchObject({ way: 'from' });
+  });
+
+  it('knows which airport a stop is at', () => {
+    expect(airportsAt('Heathrow Airport T5')).toEqual(['LHR']);
+    expect(airportsAt('LONDON GATWICK North Terminal')).toEqual(['LGW']);
+    expect(airportsAt('Navi Mumbai Airport')).toEqual(['NMI']);
+    expect(airportsAt('Goa Airport')?.sort()).toEqual(['GOI', 'GOX']);
+    expect(airportsAt('London City Airport')).toEqual(['LCY']);
+    expect(airportsAt('DEL Airport T3')).toEqual(['DEL']);
+    expect(airportsAt('Airport Road, Bangalore')).toBeUndefined();
+    expect(airportsAt('London Victoria Coach Station')).toBeUndefined();
   });
 
   it('goes on this person’s own flight when they have one', () => {

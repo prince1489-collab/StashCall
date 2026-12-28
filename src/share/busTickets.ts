@@ -14,6 +14,22 @@ function candidates(data: AppData, first?: Trip): Trip[] {
   return now ? [now, ...all.filter((t) => t !== now)] : all;
 }
 
+/** The data with these buses beside the flights they go with. */
+export function putBuses(data: AppData, buses: BusLeg[], first?: Trip): AppData {
+  if (buses.length === 0) return data;
+  const next = addBuses(candidates(data, first), data.meId, buses).trips;
+  return { ...data, trips: data.trips.map((t) => next.find((x) => x.id === t.id) ?? t) };
+}
+
+/** What `putBuses` did, for the message about the booking they came with. Empty with no buses. */
+export function busesSaid(data: AppData, buses: BusLeg[], first?: Trip): string {
+  const { added, left } = addBuses(candidates(data, first), data.meId, buses);
+  return [
+    added.length > 0 && `\n\nAlso in your plan: the ${added.map((a) => describeBus(a.bus)).join(' and the ')}.`,
+    left.length > 0 && `\n\nNot in your plan: the ${left.map(describeBus).join(' and the ')}. ${NO_FLIGHT_FOR_BUS}`,
+  ].filter(Boolean).join('');
+}
+
 /**
  * Puts the buses on a ticket into the plan, beside the flights they go
  * with, and keeps the ticket on that trip. Says what it did. False when
@@ -30,11 +46,8 @@ export async function saveBuses(
   const planned = addBuses(candidates(data, first), data.meId, buses);
   if (planned.added.length === 0) return undefined;
   const tripId = planned.added[0].tripId;
-  await update((d) => {
-    // Worked out again on the trips as they are now.
-    const next = addBuses(candidates(d, first), d.meId, buses).trips;
-    return addTickets({ ...d, trips: d.trips.map((t) => next.find((x) => x.id === t.id) ?? t) }, tripId, tickets);
-  });
+  // Worked out again on the trips as they are now.
+  await update((d) => addTickets(putBuses(d, buses, first), tripId, tickets));
   const name = data.trips.find((t) => t.id === tripId)?.name ?? 'your trip';
   const lines = planned.added.map((a) => `${describeBus(a.bus)}, ${a.fit.way === 'from' ? 'after you land' : 'to get you to your flight'}.`);
   if (planned.left.length > 0) lines.push(`${planned.left.map(describeBus).join(' and ')} doesn't fit any flight, so it's only on the ticket.`);
