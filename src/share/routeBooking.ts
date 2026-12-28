@@ -11,7 +11,7 @@ import type { AppData } from '../storage/store';
 import { readProblem, type TicketReading } from '../tickets/readTicket';
 import { deletePhoto } from '../storage/photos';
 import { formatLocalDate } from '../ui/Form';
-import { NO_FLIGHT_FOR_BUS, saveBuses } from './busTickets';
+import { busesSaid, NO_FLIGHT_FOR_BUS, putBuses, saveBuses } from './busTickets';
 import { noteReading } from '../reports/reports';
 
 /** True when the booking is about the trip we already have. */
@@ -111,16 +111,16 @@ export async function routeBooking(
     const had = hotelTrip.checkout?.checkout;
     await update((d) => {
       const trips = d.trips.map((t) => (t.id === hotelTrip.id ? withHotelCheckout(t, checkout, d.meId) : t));
-      return keepRefs(addTickets({ ...d, trips }, hotelTrip.id, tickets), hotelTrip.id, findBookingRefs(text), d.meId);
+      return keepRefs(addTickets(putBuses({ ...d, trips }, buses, hotelTrip), hotelTrip.id, tickets), hotelTrip.id, findBookingRefs(text), d.meId);
     });
     viewTrip(hotelTrip.id);
     router.navigate('/trip');
     const when = `${formatLocalDate(checkout)}, ${checkout.slice(11)}`;
     Alert.alert(
       'Hotel booking added',
-      had && had !== checkout
+      (had && had !== checkout
         ? `Kept with ${hotelTrip.name}. Checkout moved from ${formatLocalDate(had)}, ${had.slice(11)} to ${when}. Change it under Edit trip.`
-        : `Kept with ${hotelTrip.name}, with checkout ${when}. Your room check and checkout reminders now follow it.`,
+        : `Kept with ${hotelTrip.name}, with checkout ${when}. Your room check and checkout reminders now follow it.`) + busesSaid(data, buses, hotelTrip),
     );
     return 'saved';
   }
@@ -172,16 +172,17 @@ export async function routeBooking(
       return 'nothing';
     }
     // They match this trip as it is. Keep their PNRs for check-in.
-    await update((d) => keepRefs(d, currentTrip.id, findBookingRefs(text), d.meId));
-    Alert.alert('Already in your trip', `That booking matches ${currentTrip.name}, so nothing needed changing.`);
+    await update((d) => keepRefs(putBuses(d, buses, currentTrip), currentTrip.id, findBookingRefs(text), d.meId));
+    const said = busesSaid(data, buses, currentTrip);
+    Alert.alert('Already in your trip', said ? `That booking matches ${currentTrip.name}.${said}` : `That booking matches ${currentTrip.name}, so nothing needed changing.`);
     return 'saved';
   }
-  await update((d) => keepRefs(addTickets(d, currentTrip.id, tickets), currentTrip.id, findBookingRefs(text), d.meId));
+  await update((d) => keepRefs(addTickets(putBuses(d, buses, currentTrip), currentTrip.id, tickets), currentTrip.id, findBookingRefs(text), d.meId));
   viewTrip(currentTrip.id);
   router.navigate('/trip');
   Alert.alert(
     tickets.length === 1 ? 'Ticket saved' : `${tickets.length} tickets saved`,
-    `Kept with ${currentTrip.name}. It's on the Trip tab, and on Today too.`,
+    `Kept with ${currentTrip.name}. It's on the Trip tab, and on Today too.${busesSaid(data, buses, currentTrip)}`,
   );
   return 'saved';
 }

@@ -1,4 +1,4 @@
-import { AIRPORTS } from './airports';
+import { AIRPORTS, CITY_NAMES } from './airports';
 import { tripFor } from './people';
 import { findDates, findTimes } from './ticketParse';
 import { zonedToInstant } from './time';
@@ -145,6 +145,51 @@ export const landingZone = (f: Pick<FlightLeg, 'destination' | 'timeZone'>) => (
 const HOUR = 3600_000;
 const AT_AIRPORT = /airport|terminal|\bT[1-5]\b/i;
 
+/** Airports that share a city, or go by a name of their own. */
+const OWN_NAMES: Record<string, string> = {
+  heathrow: 'LHR',
+  gatwick: 'LGW',
+  stansted: 'STN',
+  luton: 'LTN',
+  'london city': 'LCY',
+  'charles de gaulle': 'CDG',
+  orly: 'ORY',
+  narita: 'NRT',
+  haneda: 'HND',
+  kennedy: 'JFK',
+  newark: 'EWR',
+};
+
+const NAMES: [string, string[]][] = [
+  ...Object.entries({ ...CITY_NAMES, ...OWN_NAMES }).map(([name, code]): [string, string[]] => [name, [code]]),
+  ...[...new Set(Object.values(AIRPORTS).map((a) => a.city))].map((city): [string, string[]] => [
+    city.toLowerCase(),
+    Object.values(AIRPORTS).filter((a) => a.city === city).map((a) => a.code),
+  ]),
+].sort((a, b) => b[0].length - a[0].length) as [string, string[]][];
+
+/**
+ * The airports a bus stop could be at: LHR for "Heathrow Airport T5", either
+ * of Goa's for "Goa Airport". Undefined when it names none we know.
+ */
+export function airportsAt(stop: string | undefined): string[] | undefined {
+  const s = (stop ?? '').toLowerCase();
+  const own = s.match(/\b(heathrow|gatwick|stansted)\b/);
+  if (own) return [OWN_NAMES[own[1]]];
+  // "Airport Road" is a street, often nowhere near.
+  if (!/\bairport\b(?!\s+(?:road|rd)\b)/.test(s)) return undefined;
+  const code = stop!.match(/\b[A-Z]{3}\b/g)?.find((c) => AIRPORTS[c]);
+  if (code) return [code];
+  // Longest name first, so Navi Mumbai isn't read as Mumbai.
+  return NAMES.find(([name]) => new RegExp(`\\b${name.replace(/[.]/g, '\\.')}(?![a-z])`).test(s))?.[1];
+}
+
+/** False only when a stop names a different airport from the flight's. */
+function sameAirport(stop: string | undefined, code: string | undefined): boolean {
+  const named = airportsAt(stop);
+  return !named || !code || !AIRPORTS[code] || named.includes(code);
+}
+
 /** Where a bus fits: which flight, and whether it's before it or after landing. */
 export interface BusFit {
   /** The outbound flight, the flight home, or a stop's (by id). */
@@ -156,6 +201,7 @@ export interface BusFit {
  * The flight a bus goes with, as one person travels: it leaves soon after
  * that flight lands, or gets in before it takes off. When both are
  * possible, the end that's at an airport decides, then the shorter wait.
+ * A bus from or to a different airport never fits.
  */
 export function busFit(trip: Trip, personId: string | undefined, bus: BusLeg): BusFit | undefined {
   const plan = tripFor(trip, personId);
@@ -167,13 +213,13 @@ export function busFit(trip: Trip, personId: string | undefined, bus: BusLeg): B
   const fits: (BusFit & { score: number })[] = [];
   const says = { from: AT_AIRPORT.test(bus.from ?? ''), to: AT_AIRPORT.test(bus.to ?? '') };
   for (const { leg, f } of legs) {
-    if (f.lands) {
+    if (f.lands && sameAirport(bus.from, f.destination)) {
       const tz = landingZone(f);
       const wait = zonedToInstant(bus.departure, tz).getTime() - zonedToInstant(f.lands, tz).getTime();
       if (wait >= 0 && wait <= 18 * HOUR) fits.push({ leg, way: 'from', score: wait + (says.to && !says.from ? 48 * HOUR : 0) });
     }
     const spare = zonedToInstant(f.departure, f.timeZone).getTime() - zonedToInstant(bus.arrives ?? bus.departure, f.timeZone).getTime();
-    if (spare >= 0 && spare <= 18 * HOUR) fits.push({ leg, way: 'to', score: spare + (says.from && !says.to ? 48 * HOUR : 0) });
+    if (spare >= 0 && spare <= 18 * HOUR && sameAirport(bus.to, f.airport)) fits.push({ leg, way: 'to', score: spare + (says.from && !says.to ? 48 * HOUR : 0) });
   }
   fits.sort((a, b) => a.score - b.score);
   return fits[0] && { leg: fits[0].leg, way: fits[0].way };

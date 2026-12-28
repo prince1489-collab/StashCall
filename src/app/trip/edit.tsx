@@ -423,6 +423,8 @@ export default function EditTrip() {
     } else if (readLegs.current.returnFlight.length > 0) {
       setReturnFlight(read(personId, 'returnFlight'));
     }
+    // The buses go with whoever's flights are showing now.
+    if (ticketBuses.current.length > 0) setReadBuses(ticketBuses.current);
   }, [shownFor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Screenshots and PDFs shared to StashCall arrive already read. PDFs are
@@ -430,6 +432,8 @@ export default function EditTrip() {
   useEffect(() => {
     const shared = fromJson<Ticket[]>(params.tickets) ?? [];
     const details = fromJson<TicketDetails | TicketDetails[]>(params.details);
+    // Set along with the shared flights, so both are in the form when the buses look for theirs.
+    joinBuses(fromJson<BusLeg[]>(params.buses) ?? []);
     if (shared.length === 0 && !details) return;
     setAdded(shared);
     keptNothing.current = shared.length === 0;
@@ -522,7 +526,7 @@ export default function EditTrip() {
     const buses = readings.flatMap((r) => r.buses ?? []);
     const others = readings.filter((r) => !r.buses?.length);
     if (others.length > 0) applyTickets(others.map((r) => r.details), others.map(readProblem).find(Boolean));
-    if (buses.length > 0) setReadBuses(buses);
+    joinBuses(buses);
   };
 
   const fillFromScreenshot = async () => {
@@ -548,7 +552,14 @@ export default function EditTrip() {
    * Buses read from tickets, put on the flight each goes with. Done on the
    * next render, once flights read at the same time are in the form.
    */
-  const [readBuses, setReadBuses] = useState<BusLeg[]>(() => fromJson<BusLeg[]>(params.buses) ?? []);
+  const [readBuses, setReadBuses] = useState<BusLeg[]>([]);
+  /** Every bus read so far, to join again when someone else's flights are shown. */
+  const ticketBuses = useRef<BusLeg[]>([]);
+  const joinBuses = (buses: BusLeg[]) => {
+    if (buses.length === 0) return;
+    ticketBuses.current = [...ticketBuses.current, ...buses];
+    setReadBuses(buses);
+  };
   useEffect(() => {
     if (readBuses.length === 0) return;
     setReadBuses([]);
