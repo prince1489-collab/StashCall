@@ -6,13 +6,13 @@ import { DEFAULTS, withChildrenTime } from '../../domain/defaults';
 import { BLANK, chosen, fillZones, isSet, missing, type Blank, type Blanks } from '../../domain/tripDraft';
 import { lastDrive } from '../../domain/afterTrip';
 import { savedItems } from '../../domain/household';
-import { addPerson, setPersonFlights, travellers, tripFor } from '../../domain/people';
+import { addPerson, notePlanned, setPersonFlights, travellers, tripFor } from '../../domain/people';
 import { addTickets } from '../../domain/tickets';
 import { draftFromTicket, joinLegs, flightLeg, isReturnOf, withHotelCheckout, withLookup } from '../../domain/ticketDraft';
 import { lookupFlight } from '../../live/api';
 import { describeTicket, hasTripDetails, isFlightNumber, type FlightDetails, type TicketDetails } from '../../domain/ticketParse';
 import { buildTimeline, defaultFlight, exitMinutes } from '../../domain/timeline';
-import { autoTripName, isAutoName } from '../../domain/trips';
+import { autoTripName, isAutoName, namingLeg } from '../../domain/trips';
 import { journeyFlights, namedOn, sortJourneys } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
 import { countryName } from '../../domain/countries';
@@ -386,9 +386,11 @@ export default function EditTrip() {
   useEffect(() => {
     if (personMode || nameTouched.current || !hasFlight) return;
     const country = entryCountries.length > 0 ? countryName(entryCountries[0]) : undefined;
-    const auto = autoTripName(flight, cityOf) || (country && isSet(blanks, 'flight') ? `${country} in ${monthOf(flight.departure)}` : undefined);
+    // A trip already saved keeps its name once it's under way.
+    const leg = !existing && hasReturn && isSet(blanks, 'returnFlight') ? namingLeg(flight, returnFlight, new Date()) : flight;
+    const auto = autoTripName(leg, cityOf) || (country && isSet(blanks, 'flight') ? `${country} in ${monthOf(flight.departure)}` : undefined);
     if (auto) setName(auto);
-  }, [personMode, hasFlight, flight, entryCountries, blanks]);
+  }, [personMode, hasFlight, flight, hasReturn, returnFlight, entryCountries, blanks]);
 
   // Picking someone else shows their flights, except a leg read from the
   // screenshot, which is what the user is assigning to them.
@@ -665,6 +667,7 @@ export default function EditTrip() {
         if (t?.travellerIds && !t.travellerIds.includes(pid))
           next = { ...next, trips: next.trips.map((x) => (x.id === tripId ? { ...x, travellerIds: [...x.travellerIds!, pid] } : x)) };
       }
+      next = notePlanned(next, tripId);
       return added.length > 0 ? addTickets(next, tripId, added) : next;
     });
     clearEmail();
@@ -1540,7 +1543,7 @@ function Landing({ leg, place, stay, onChange }: { leg: FlightLeg; place: 'hotel
         min={15}
       />
       <MinutesStepper
-        label={place === 'home' ? 'Airport to home' : stay?.kind ? `Airport to ${stayWords(stay).to}` : 'Airport to hotel'}
+        label={place === 'home' ? 'Airport to home' : stay?.kind || stay?.name ? `Airport to ${stayWords(stay).to}` : 'Airport to hotel'}
         value={leg.onwardMinutes ?? DEFAULTS.travelMinutes}
         onChange={(onwardMinutes) => onChange({ onwardMinutes })}
         min={15}

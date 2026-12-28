@@ -28,7 +28,9 @@ import { TravelDayCard, countdown } from '../../ui/TravelDay';
 import { travelDay } from '../../domain/travelDay';
 import { leaveSoon, nextLeave, nextUp } from '../../domain/nextUp';
 import { pastTrips } from '../../domain/trips';
+import { myTrips } from '../../domain/people';
 import { useSync } from '../../sync/SyncProvider';
+import { JoinBanner } from '../../ui/JoinBanner';
 import { colors, fonts, space } from '../../ui/theme';
 
 /** How close the next step must be before Today shows it in full, with tickets. */
@@ -81,6 +83,7 @@ export default function Today() {
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.tripName}>{currentTrip.name}</Text>
         {alarmRisk ? <AlarmWarning /> : null}
+        <JoinBanner />
         {open && openItems.length > 0 ? (
           <Checklist
             title={open.title}
@@ -122,6 +125,7 @@ export default function Today() {
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.tripName}>{currentTrip.name}</Text>
       {alarmRisk ? <AlarmWarning /> : null}
+      <JoinBanner />
       <InboxBanner />
       {open && openItems.length > 0 ? (
         <Checklist
@@ -181,7 +185,7 @@ export default function Today() {
       {soon ? <BoardingPasses trip={currentTrip} compact /> : null}
       {soon ? <Tickets trip={currentTrip} compact /> : null}
       {/* Asked once there's something worth reporting on: after a first finished trip. */}
-      {!soon && pastTrips(data.trips, now).length > 0 ? <ReportsPrompt /> : null}
+      {!soon && pastTrips(myTrips(data), now).length > 0 ? <ReportsPrompt /> : null}
       <Text style={styles.footerLink} onPress={sendFeedback} accessibilityRole="button">
         Send feedback
       </Text>

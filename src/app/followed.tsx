@@ -39,7 +39,7 @@ function party(people: Person[]): string | undefined {
  * is, and each flight with its live status. Read only: it's their trip.
  */
 export default function Followed() {
-  const { data, update } = useAppData();
+  const { data, update, viewTrip } = useAppData();
   const { code } = useLocalSearchParams<{ code?: string }>();
   const now = useNow();
   const [busy, setBusy] = useState(false);
@@ -80,6 +80,8 @@ export default function Followed() {
       },
     ]);
 
+  // A trip in this phone's own family can be changed here too.
+  const ours = data.trips.find((t) => t.id === f.trip.id);
   const people = f.people as Person[];
   const quiet = people.filter((p) => !p.child && !statusOn(p, f.trip.id, now)).map((p) => p.name);
   const legs: { label: string; leg: FlightLeg }[] = [
@@ -154,6 +156,18 @@ export default function Followed() {
       <Text style={styles.link} onPress={() => void refresh()} accessibilityRole="button">
         {busy ? 'Checking…' : 'Check now'}
       </Text>
+      {ours ? (
+        <Text
+          style={styles.link}
+          onPress={() => {
+            viewTrip(ours.id);
+            router.navigate('/trip');
+          }}
+          accessibilityRole="button"
+        >
+          Open the full plan to change it
+        </Text>
+      ) : null}
       <Text style={[styles.link, { color: colors.danger }]} onPress={stop} accessibilityRole="button">
         Stop following
       </Text>

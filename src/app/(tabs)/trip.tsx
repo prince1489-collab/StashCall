@@ -5,7 +5,7 @@ import { Alert, BackHandler, Linking, Pressable, ScrollView, Share, StyleSheet, 
 import { liveLine, livePlan } from '../../domain/live';
 import { timeLabel, zonedToInstant } from '../../domain/time';
 import { followedPlan, pickupPlan } from '../../domain/follow';
-import { isGoing, travellers, tripFor } from '../../domain/people';
+import { myTrips, plannedTrips, travellers, tripFor } from '../../domain/people';
 import { withTraffic } from '../../domain/traffic';
 import { tripChecklistText } from '../../domain/shareText';
 import { checkInPath } from '../../domain/checkin';
@@ -15,10 +15,11 @@ import { journeyFlights, journeyOver } from '../../domain/journeys';
 import { AIRPORTS } from '../../domain/airports';
 import { planJourneys, stayAirport, stopName, zoneCity } from '../../domain/stops';
 import { directionsTo } from '../../domain/rides';
-import { describeChanges, withHomeTimes } from '../../domain/driveTime';
+import { describeChanges, driveSource, roadDrives, withHomeTimes } from '../../domain/driveTime';
 import { homeFor, homes, nearAirport, savedPlaces } from '../../domain/savedPlaces';
 import { formatTripDays, pastTrips, stayDates, tripSpan, upcomingTrips } from '../../domain/trips';
 import { stepItemNames } from '../../domain/tripItems';
+import { fetchDriveSoon } from '../../live/api';
 import type { Person, TimelineStep, Trip } from '../../domain/types';
 import { useNow } from '../../hooks/useNow';
 import { useAppData } from '../../state/AppData';
@@ -40,7 +41,7 @@ export default function TripScreen() {
   if (!ready) return null;
   // The tab opens on the list of trips, even with just one. Tap one to open it.
   // Someone following another family's trip, with none of their own, still gets the list.
-  if ((data.trips.length > 0 || (data.following?.length ?? 0) > 0) && !viewingId) return <TripList />;
+  if ((myTrips(data).length + plannedTrips(data).length > 0 || (data.following?.length ?? 0) > 0) && !viewingId) return <TripList />;
 
   if (!currentTrip) {
     return (
@@ -84,13 +85,10 @@ function TripList() {
   const { data, viewTrip } = useAppData();
   const now = useNow();
   const [showPast, setShowPast] = useState(false);
-  const [showOthers, setShowOthers] = useState(false);
   // Judged as this phone's person travels, as reminders are.
   const mine = (t: Trip) => withTraffic(livePlan(t, data.meId), data.traffic, now);
-  // Trips this person isn't going on fold away below.
-  const own = data.trips.filter((t) => isGoing(t, data.meId));
-  const notMine = data.trips.filter((t) => !isGoing(t, data.meId));
-  const others = [...upcomingTrips(notMine, now), ...pastTrips(notMine, now)];
+  // Only trips this person is on. The family's other trips aren't shown; following one brings it in below.
+  const own = myTrips(data);
   const byId = new Map(data.trips.map((t) => [t.id, t]));
   const coming = upcomingTrips(own.map(mine), now).map((t) => byId.get(t.id)!);
   const over = pastTrips(own.map(mine), now).map((t) => byId.get(t.id)!);
@@ -132,14 +130,6 @@ function TripList() {
       {showPast
         ? over.map((t) => <TripRow key={t.id} trip={t} meta={meta(t)} who={goingNames(t, data.owners)} onPress={() => viewTrip(t.id)} past />)
         : null}
-      {others.length > 0 ? (
-        <Text style={styles.pastToggle} onPress={() => setShowOthers(!showOthers)} accessibilityRole="button" accessibilityState={{ expanded: showOthers }}>
-          {showOthers ? "Hide trips you're not on" : `Trips you're not on (${others.length}) ›`}
-        </Text>
-      ) : null}
-      {showOthers
-        ? others.map((t) => <TripRow key={t.id} trip={t} meta={meta(t)} who={goingNames(t, data.owners)} onPress={() => viewTrip(t.id)} past />)
-        : null}
       <Following />
     </ScrollView>
   );
@@ -147,13 +137,29 @@ function TripList() {
 
 /** Other families' trips this phone follows, and a way to follow one. */
 function Following() {
-  const { data } = useAppData();
+  const { data, viewTrip } = useAppData();
   const now = useNow();
   const following = data.following ?? [];
+  // Ones planned here for someone else, unless they're followed by code already.
+  const mine = plannedTrips(data).filter((t) => !following.some((f) => f.trip.id === t.id));
+  const planned = [...upcomingTrips(mine, now), ...pastTrips(mine, now)];
   const year = now.getFullYear();
   return (
     <>
-      {following.length > 0 ? <Text style={styles.listHeading}>Trips you follow</Text> : null}
+      {following.length + planned.length > 0 ? <Text style={styles.listHeading}>Trips you follow</Text> : null}
+      {planned.map((t) => {
+        const plan = livePlan(t);
+        const names = goingNames(t, data.owners);
+        return (
+          <TripRow
+            key={t.id}
+            trip={t}
+            meta={[formatTripDays(plan, year), plan.flight ? route(plan.flight) : undefined].filter(Boolean).join(' · ')}
+            who={names ? `You planned this for ${names}` : 'You planned this'}
+            onPress={() => viewTrip(t.id)}
+          />
+        );
+      })}
       {following.map((f) => {
         const p = f.pickup ? pickupPlan(f, now) : undefined;
         const plan = followedPlan(f);
@@ -349,11 +355,13 @@ function StartHome({ trip }: { trip: Trip }) {
     await update((d) => ({ ...d, startFrom: { ...d.startFrom, [trip.id]: id } }));
     // The drive to the airport is a different one now: offer its time.
     const shared = data.trips.find((t) => t.id === trip.id);
-    const changes = shared ? withHomeTimes(shared, data.meId, home, data.owners).changes : [];
+    if (!shared) return;
+    const road = await roadDrives((drive) => withHomeTimes(shared, data.meId, home, data.owners, drive), fetchDriveSoon);
+    const changes = withHomeTimes(shared, data.meId, home, data.owners, road.drive).changes;
     if (changes.length === 0) return;
-    Alert.alert('Use these drive times?', `${describeChanges(changes, formatMinutes)}\n\nWorked out from the map, without traffic. Your plan moves to match, and you can still change them under Edit trip.`, [
+    Alert.alert('Use these drive times?', `${describeChanges(changes, formatMinutes)}\n\n${driveSource(road)} Your plan moves to match, and you can still change them under Edit trip.`, [
       { text: 'Keep my times', style: 'cancel' },
-      { text: 'Use them', onPress: () => update((d) => ({ ...d, trips: d.trips.map((t) => (t.id === trip.id ? withHomeTimes(t, d.meId, home, d.owners).trip : t)) })) },
+      { text: 'Use them', onPress: () => update((d) => ({ ...d, trips: d.trips.map((t) => (t.id === trip.id ? withHomeTimes(t, d.meId, home, d.owners, road.drive).trip : t)) })) },
     ]);
   };
   return (

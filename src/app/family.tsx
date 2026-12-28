@@ -10,6 +10,7 @@ import { shortDate } from '../domain/prep';
 import type { Person } from '../domain/types';
 import { useAppData } from '../state/AppData';
 import { useSync } from '../sync/SyncProvider';
+import { JoinRequests } from '../ui/JoinRequests';
 import { SharingPanel } from '../ui/SharingPanel';
 import { newId } from '../storage/store';
 import { CountryPicker } from '../ui/CountryPicker';
@@ -66,11 +67,28 @@ export default function Family() {
   const choices = goingChoices(data);
   const startWith = choices.find((c) => c.id === data.newTripGoing)?.id ?? 'last';
 
-  const remove = (p: Person) =>
-    Alert.alert(`Remove ${p.name}?`, 'Their items stay on your list as shared items.', [
+  const remove = (p: Person) => {
+    // Their phone goes too, or it would keep getting the family's trips.
+    const phones = (sync.door?.phones ?? []).filter((x) => x.person === p.id && !x.me);
+    const drop = async () => {
+      try {
+        for (const x of phones) await sync.removePhone(x.user);
+        await update((d) => removePerson(d, p.id));
+      } catch {
+        Alert.alert("That didn't work", `${p.name} is still in the family. Check your connection and try again.`);
+      }
+    };
+    const access =
+      phones.length > 0
+        ? ' Their phone stops getting your trips straight away, and your invite code changes.'
+        : p.ownPhone && p.id !== data.meId && sync.inviteCode
+          ? ' Their phone can still see your trips until you take it out under "Phones in your family".'
+          : '';
+    Alert.alert(`Remove ${p.name}?`, `Their items stay on your list as shared items.${access}`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => update((d) => removePerson(d, p.id)) },
+      { text: 'Remove', style: 'destructive', onPress: () => void drop() },
     ]);
+  };
 
   // Arriving with an invite, or just joined and not yet said who you are: that comes first.
   const sharingFirst = !!code || (!!sync.inviteCode && !data.meId);
@@ -81,6 +99,7 @@ export default function Family() {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <JoinRequests />
       {sharingFirst ? sharing : null}
       {invited ? null : (
         <>

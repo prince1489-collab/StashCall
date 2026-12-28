@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 
 import { PRIVACY_URL, SUPPORT_URL } from '../config';
 import { sendFeedback } from '../feedback/sendFeedback';
+import { myTrips, plannedTrips } from '../domain/people';
 import { useAppData } from '../state/AppData';
 import { useInbox } from '../inbox/InboxProvider';
 import { useSync } from '../sync/SyncProvider';
@@ -27,6 +28,7 @@ import { colors, space } from '../ui/theme';
 
 export default function Settings() {
   const { data, resetAll, update } = useAppData();
+  const tripCount = myTrips(data).length + plannedTrips(data).length;
   const sync = useSync();
   const inbox = useInbox();
   const reports = useReportsConsent();
@@ -177,7 +179,7 @@ export default function Settings() {
       <Section title="Privacy and help">
         <Row
           label="Your data stays on this phone"
-          hint={`${data.trips.length} trip${data.trips.length === 1 ? '' : 's'}, ${data.items.length} item${data.items.length === 1 ? '' : 's'}. Only shared or backed-up trips and problem reports leave it.`}
+          hint={`${tripCount} trip${tripCount === 1 ? '' : 's'}, ${data.items.length} item${data.items.length === 1 ? '' : 's'}. Only shared or backed-up trips and problem reports leave it.`}
         />
         {SHARING_SET_UP ? (
           <SwitchRow

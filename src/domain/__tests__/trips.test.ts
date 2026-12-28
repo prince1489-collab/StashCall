@@ -55,6 +55,16 @@ describe('trip dates and names', () => {
     expect(autoTripName(delhi.flight, city)).toBeUndefined();
   });
 
+  it('names a new trip after the flight home when only that is left', async () => {
+    const { namingLeg } = await import('../trips');
+    const out = { ...delhi.flight!, departure: '2026-09-24T06:15', destination: 'UDR' };
+    const home = { ...delhi.flight!, departure: '2027-01-10T18:30', destination: 'BOM' };
+    expect(namingLeg(out, home, new Date('2026-12-28T04:00:00Z'))).toBe(home);
+    expect(namingLeg(out, home, new Date('2026-09-01T04:00:00Z'))).toBe(out);
+    expect(namingLeg(out, home, new Date('2027-02-01T04:00:00Z'))).toBe(out);
+    expect(namingLeg(out, undefined, new Date('2026-12-28T04:00:00Z'))).toBe(out);
+  });
+
   it('knows a made-up name from one the user typed', async () => {
     const { isAutoName } = await import('../trips');
     const { AIRPORTS } = await import('../airports');

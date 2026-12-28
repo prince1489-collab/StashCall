@@ -7,6 +7,7 @@ import { useAppData } from '../state/AppData';
 import { newId } from '../storage/store';
 import { useSync } from '../sync/SyncProvider';
 import type { SyncStatus } from '../sync/SyncProvider';
+import { FamilyPhones } from './FamilyPhones';
 import { PrimaryButton, Section } from './Form';
 import { colors, fonts, space } from './theme';
 
@@ -20,7 +21,8 @@ const STATUS: Record<SyncStatus, string> = {
 
 /**
  * Sharing, on the Family screen: start sharing, invite others with a code,
- * or join them. Everyone sees the same trips, items, people and ticks.
+ * or ask to join them, which someone in the family has to approve. Each
+ * person sees the trips they're on.
  * Ticket screenshots are shared; other photos stay on each phone.
  */
 export function SharingPanel({ code: given }: { code?: string }) {
@@ -69,15 +71,20 @@ export function SharingPanel({ code: given }: { code?: string }) {
       if (data.meId) await claim(data.meId);
     });
 
+  const me = data.owners.find((p) => p.id === data.meId);
+  // Whoever approves needs to know who is asking: "Me" says nothing.
+  const known = me && me.name.trim().toLowerCase() !== 'me' ? me.name.trim() : '';
+  const [asName, setAsName] = useState<string>();
+  const joinName = (asName ?? known).trim();
   const join = () =>
     run(async () => {
-      const ok = await sync.join(code);
+      const ok = await sync.join(code, joinName);
       if (!ok) Alert.alert('Code not found', 'Check the code and try again. It has 8 letters and numbers.');
     });
 
   const invite = () =>
     Share.share({
-      message: `Join our family trip on StashCall: ${joinLink(sync.inviteCode!)}\n\nThe link helps you install the app first if you need it. Your code is ${sync.inviteCode}.`,
+      message: `Join our family trip on StashCall: ${joinLink(sync.inviteCode!)}\n\nThe link helps you install the app first if you need it. Your code is ${sync.inviteCode}. Once you've asked to join, I approve it on my phone.`,
     }).catch(() => {});
 
   const stop = () =>
@@ -100,8 +107,8 @@ export function SharingPanel({ code: given }: { code?: string }) {
     <View style={styles.container}>
       <Text style={styles.title}>{given && !sharing ? "You've been invited" : 'Share with your family'}</Text>
       <Text style={styles.lead}>
-        Everyone sees the same flights, items and ticks, and each phone reminds its owner about their own things. Ticket
-        screenshots are shared too; other photos stay on each phone.
+        People on a trip see the same flights, items and ticks, and each phone reminds its owner about their own things.
+        Nobody joins until someone in the family approves them.
       </Text>
 
       {sharing ? (
@@ -154,6 +161,8 @@ export function SharingPanel({ code: given }: { code?: string }) {
             </Text>
           )}
 
+          <FamilyPhones />
+
           <Text style={styles.link} onPress={() => void sync.syncNow()} accessibilityRole="button">
             Sync now
           </Text>
@@ -161,6 +170,19 @@ export function SharingPanel({ code: given }: { code?: string }) {
             Stop sharing on this phone
           </Text>
         </>
+      ) : sync.asked ? (
+        <View style={styles.waiting}>
+          <Text style={styles.waitingTitle}>{sync.asked.declined ? 'They said no this time' : 'Waiting for them to approve you'}</Text>
+          <Text style={styles.lead}>
+            {sync.asked.declined
+              ? 'Your request to join was declined. If that was a mistake, ask them and try the code again.'
+              : `Ask whoever invited you to open StashCall and approve ${sync.asked.name}. You can close the app; you'll be in the next time you open it.`}
+          </Text>
+          {sync.asked.declined ? null : <PrimaryButton label="Check now" onPress={() => run(sync.checkAnswer)} disabled={busy} />}
+          <Text style={[styles.link, { textAlign: 'center' }]} onPress={() => run(sync.cancelJoin)} accessibilityRole="button">
+            {sync.asked.declined ? 'OK' : "Don't join after all"}
+          </Text>
+        </View>
       ) : (
         <>
           {given ? null : (
@@ -178,9 +200,19 @@ export function SharingPanel({ code: given }: { code?: string }) {
               accessibilityLabel="Invite code"
             />
           </Section>
-          <PrimaryButton label="Join" onPress={join} disabled={busy || code.trim().length < 6} />
+          <Section title="Your name">
+            <TextInput
+              value={asName ?? known}
+              onChangeText={setAsName}
+              placeholder="So they know it's you"
+              placeholderTextColor={colors.muted}
+              style={styles.nameBox}
+              accessibilityLabel="Your name"
+            />
+          </Section>
+          <PrimaryButton label="Ask to join" onPress={join} disabled={busy || code.trim().length < 6 || !joinName} />
           <Text style={styles.note}>
-            Your trips stay. You'll also see the family's trips, and they'll see yours.
+            Someone in the family approves you first. After that you see the trips you're on together. Your own trips stay yours, and are kept in the family's shared data.
           </Text>
         </>
       )}
@@ -204,6 +236,9 @@ const styles = StyleSheet.create({
   nameInput: { flex: 1, fontSize: 16, color: colors.text, paddingVertical: space.m },
   link: { fontSize: 16, color: colors.accent, fontWeight: '600', paddingVertical: space.s },
   note: { fontSize: 13, color: colors.muted, lineHeight: 19 },
+  nameBox: { fontSize: 16, color: colors.text, padding: space.l },
+  waiting: { backgroundColor: colors.amberSoft, borderRadius: 20, padding: space.l, gap: space.m },
+  waitingTitle: { fontSize: 18, fontFamily: fonts.bold, color: colors.text },
   input: { fontSize: 20, color: colors.text, padding: space.l, letterSpacing: 3, fontFamily: fonts.bold },
 });
 

@@ -4,6 +4,7 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { InboxBanner } from '../inbox/InboxBanner';
 import { PrimaryButton } from './Form';
 import { Logo } from './Icons';
+import { JoinBanner } from './JoinBanner';
 import { colors, fonts, space } from './theme';
 
 /** A made-up evening flight, to show what a plan looks like before there is one. */
@@ -29,6 +30,7 @@ export function Welcome() {
         <Logo size={40} />
         <Text style={styles.brand}>StashCall</Text>
       </View>
+      <JoinBanner />
       <InboxBanner />
       <Text style={styles.headline}>Know exactly when to leave.</Text>
       <Text style={styles.text}>Add your ticket. StashCall works back from take-off and rings when it's time to go.</Text>

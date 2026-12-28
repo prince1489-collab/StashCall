@@ -14,6 +14,29 @@ export function isGoing(trip: Pick<Trip, 'travellerIds'>, meId: string | undefin
   return !trip.travellerIds || !meId || trip.travellerIds.includes(meId);
 }
 
+/** Trips this phone's person is on. The rest of the family's stay out of sight. */
+export function myTrips(data: Pick<AppData, 'trips' | 'meId'>): Trip[] {
+  return data.trips.filter((t) => isGoing(t, data.meId));
+}
+
+/** Trips made here for other people. Not this person's own, so they're listed with the ones they follow. */
+export function plannedTrips(data: Pick<AppData, 'trips' | 'meId' | 'planning'>): Trip[] {
+  return data.trips.filter((t) => !isGoing(t, data.meId) && !!data.planning?.includes(t.id));
+}
+
+/** Whether this phone shows a trip at all: their own, or one they planned. */
+export function showsTrip(data: Pick<AppData, 'trips' | 'meId' | 'planning'>, tripId: string | undefined): boolean {
+  const t = data.trips.find((x) => x.id === tripId);
+  return !t || isGoing(t, data.meId) || !!data.planning?.includes(t.id);
+}
+
+/** After saving a trip here without yourself on it, it's one you planned: noted, so it doesn't vanish. */
+export function notePlanned(data: AppData, tripId: string): AppData {
+  const t = data.trips.find((x) => x.id === tripId);
+  if (!t || isGoing(t, data.meId) || data.planning?.includes(tripId)) return data;
+  return { ...data, planning: [...(data.planning ?? []), tripId] };
+}
+
 /** People going on a trip. A trip with no list takes everyone. */
 export function travellers(trip: Pick<Trip, 'travellerIds'>, people: Person[]): Person[] {
   if (!trip.travellerIds) return people;

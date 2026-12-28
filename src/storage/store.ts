@@ -56,6 +56,8 @@ export interface AppData {
   newTripGoing?: string;
   /** Other families' trips this phone follows with a follow code, to collect them. On this phone only. */
   following?: FollowedTrip[];
+  /** Trips made on this phone for other people, by id, so whoever planned one can still open it. On this phone only. */
+  planning?: string[];
 }
 
 const KEY = 'stashcall:data';

@@ -103,6 +103,15 @@ When `supabase/functions/flight-status/index.ts` changes (as it did for "honest 
 
 Until it's redeployed the app still works; the Live line just doesn't say where times came from or how fresh they are.
 
+## Approving who joins your family (one-time)
+
+An invite code lets someone ask to join. A phone already in the family approves or declines, and can take a phone out again.
+
+1. Supabase → **SQL Editor** → **New query**.
+2. Paste the whole of `supabase/family.sql` and press **Run**. It's safe to run again. Run `schema.sql` and `follow.sql` first on a new project, and run this file again whenever `schema.sql` is run again.
+
+From then on, nobody gets in without a yes. Phones already in the family carry on as they are. Builds from before this can't ask: they show "Update StashCall, then use your code again."
+
 ## Following a trip (one-time)
 
 Lets someone follow a trip with a code, without joining the family: for whoever collects you from the airport.

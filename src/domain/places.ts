@@ -14,11 +14,12 @@ export interface Place {
 }
 
 /**
- * How the plan speaks of where you're staying: "the hotel", unless it's a
- * home or a friend's place, which goes by its own name.
+ * How the plan speaks of where you're staying: by its name, "home" for a
+ * home without one, else "the hotel". A name with an address behind it
+ * goes up to the first comma.
  */
 export function stayWords(p?: Place): { to: string; at: string; ride: string } {
-  const name = p?.kind && p.name?.trim();
+  const name = p?.name?.trim().split(',')[0].trim();
   if (p?.kind === 'home' && (!name || /^home$/i.test(name))) return { to: 'home', at: 'Home', ride: 'Ride home' };
   if (name) return { to: name, at: `At ${name}`, ride: `Ride to ${name}` };
   return { to: 'the hotel', at: 'At the hotel', ride: 'Ride to the hotel' };
